@@ -7,6 +7,8 @@
 | WideChorus | モノラルの音を、左右どちらにも寄せずに広げるワイドナーとコーラス |
 | RelativeComp | 別のトラックとの音量差をもとに、帯域ごとに押さえたり持ち上げたりするコンプレッサー |
 | FineTune | 基準ピッチと平均律の段、セントで指定する、長さとタイミングを変えないピッチシフター |
+| SpacePan | 頭と部屋の音の伝わり方をまねて、音源の位置と響きを決めるパン兼リバーブ |
+| ClearDrive | 帯域ごとに歪ませ、キャビネットの特性も組み込んだエレキギター用の歪みエフェクター |
 
 ビルド済みの zip は [Releases](../../releases) から入手できます。
 
@@ -14,6 +16,7 @@
 
 ```
 plugins/<Name>/Source/<Name>DSP.h   音の処理（JUCE に依存しない C++。VST3 とデモの両方で使う）
+plugins/<Name>/Source/dsp/          SpacePan と ClearDrive の音の処理（同じく JUCE に依存しない）
 plugins/<Name>/Source/Plugin*.cpp   JUCE のプラグイン本体と画面
 plugins/<Name>/Tests/               DSP の数値テストと、スナップショット画像を作る道具
 shared/infraeqnc/                   infraeqnc のプラグインに共通の見た目（LookAndFeel）、ベクトルスコープ、値の入力
@@ -27,7 +30,7 @@ wasm/                               DSP を WebAssembly に変換するラッパ
 docs/adr/                           設計の判断の記録
 ```
 
-デモの音は、プラグインと同じ `*DSP.h` を WebAssembly に変換したものが出しています。ブラウザ用に書き直した近似ではありません。
+デモの音は、プラグインと同じ `*DSP.h` や `Source/dsp` を WebAssembly に変換したものが出しています。ブラウザ用に書き直した近似ではありません。
 
 デモの画面の色は `site/assets/style.css` の `--ix-*` で、`shared/infraeqnc/InfraeqncLookAndFeel.h` と同じ値にそろえています。片方を変えたら、もう片方も合わせてください。
 

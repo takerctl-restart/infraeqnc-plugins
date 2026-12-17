@@ -1,0 +1,155 @@
+#pragma once
+
+// Pan and room engine. Each input channel is a point source in a shoebox room.
+// For every source the engine renders the direct sound and 24 image-source
+// reflections, each through the head model from its own direction, then adds
+// a diffuse late tail from the FDN. No JUCE dependency, so it can be tested
+// on its own.
+
+#include "DspUtil.h"
+#include "FdnReverb.h"
+#include "HeadModel.h"
+
+#include <array>
+#include <atomic>
+
+namespace space {
+
+struct Params
+{
+    double azimuthDeg = 0.0;  // -90 left .. +90 right
+    double distance = 1.5;    // m
+    double width = 0.5;       // 0..1, spread of a stereo input
+    double depth = 0.6;       // 0..1, strength of the head cues
+    double roomSize = 10.0;   // m, room width
+    double absorption = 0.35; // 0..1, wall absorption coefficient
+    double decay = 1.0;       // multiplier on the computed reverb time
+    double directDb = 0.0;
+    double earlyDb = -9.0;
+    double lateDb = -9.0;
+    double mix = 0.5;         // 0 direct only, 0.5 both at full level, 1 room only
+
+    // Level of the room sound (early and late) at 2.5 kHz, bell EQ with Q 1.
+    double roomPresenceDb = -3.0;
+
+    // Interaural time difference of the direct sound. With itdFullBand it
+    // applies to all frequencies. Otherwise only below itdCrossoverHz
+    // (24 dB/oct crossover), and above it the ears differ by head shadow alone,
+    // which combs less when the mix is summed to mono.
+    bool itdFullBand = true;
+    double itdCrossoverHz = 1500.0;
+};
+
+struct Room
+{
+    double width = 10, length = 13, height = 3.5;
+    double listenerX = 4.7, listenerY = 5.2, listenerZ = 1.6;
+
+    static Room fromSize(double size);
+    double volume() const { return width * length * height; }
+    double surface() const { return 2.0 * (width * length + width * height + length * height); }
+    double rt60(double absorption, double decay) const;
+};
+
+// Largest spread of a stereo input to each side of the azimuth, at width 1.
+constexpr double kMaxSpreadDeg = 45.0;
+
+struct TapTarget
+{
+    double delay[2] {};      // samples
+    double delayHigh[2] {};  // samples, above the ITD crossover (direct sound only)
+    float gain[2] {};
+    double alpha[2] {};   // head-shadow shelf
+    double lowpassHz = 1e9;
+};
+
+constexpr int kNumTaps = 25; // direct + 6 first-order + 18 second-order reflections
+
+// Fills taps[0] with the direct sound and taps[1..24] with reflections.
+// highItdShare is the share of the time difference above the ITD crossover
+// (1 = all frequencies). Returns the mean extra delay of the second-order
+// reflections in seconds.
+double computeTaps(const Room& room, double lateralDeg, double distance, double depth,
+                   double absorption, double sampleRate, double baseDelay, double highItdShare,
+                   std::array<TapTarget, kNumTaps>& taps);
+
+class SourceRenderer
+{
+public:
+    void prepare(double sampleRate, int maxDelaySamples);
+    void reset();
+    void setCrossover(double hz);
+    void setTargets(const std::array<TapTarget, kNumTaps>& targets, int samplesInBlock);
+
+    // Adds the rendered ears to the output buffers.
+    void process(const float* in, float inGain, float* directL, float* directR,
+                 float* earlyL, float* earlyR, int n);
+
+private:
+    struct Ear
+    {
+        double delay = 0, delayStep = 0;
+        double delayHigh = 0, delayHighStep = 0;
+        float gain = 0, gainStep = 0;
+        ShelfCoeffs shelf;
+        float x1 = 0, y1 = 0;
+        float lpA = 0, lp = 0;
+    };
+    struct Tap
+    {
+        Ear ear[2];
+    };
+
+    double fs = 48000.0;
+    bool snap = true;
+    DelayLine line;
+    // Band-split copies of the input for the direct sound.
+    double crossoverHz = 1500.0;
+    Crossover split;
+    DelayLine lowLine, highLine;
+    std::array<Tap, kNumTaps> taps;
+};
+
+class SpatialEngine
+{
+public:
+    static constexpr int kChunk = 32;
+
+    void prepare(double sampleRate);
+    void reset();
+
+    int latencySamples() const { return baseDelay; }
+    void setParams(const Params& p) { target = p; }
+
+    // inR may be null for a mono input. Inputs and outputs may alias.
+    void process(const float* inL, const float* inR, float* outL, float* outR, int n);
+
+    // 0 = the input is mono (left equals right), 1 = clearly stereo.
+    float stereoness() const { return stereoAtomic.load(std::memory_order_relaxed); }
+
+private:
+    void processChunk(const float* inL, const float* inR, float* outL, float* outR, int n);
+    void smoothParams(int n);
+    void updatePresence(double db);
+
+    double fs = 48000.0;
+    int baseDelay = 16;
+    bool snap = true;
+
+    Params target, cur;
+    double highItdShare = 1.0; // glides between 0 and 1 as itdFullBand changes
+
+    SourceRenderer renderer[2];
+    FdnReverb late;
+    Biquad earlyHp[2], lateHp;
+    AllpassChain earlyDiffuser[2];
+    Biquad earlyPresence[2], latePresence;
+    double presenceDb = 0.0;
+
+    double sideEnv = 0, midEnv = 0, stereo = 0;
+    std::atomic<float> stereoAtomic { 0.0f };
+
+    float directGain = 0, earlyGain = 0, lateGain = 0;
+};
+
+} // namespace space

@@ -8,7 +8,7 @@ set (CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_options ($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 # Same list as wasm/build.sh: <wrapper name> <plugin folder>
-set (DEMOS widechorus WideChorus finetune FineTune relativecomp RelativeComp)
+set (DEMOS widechorus WideChorus finetune FineTune relativecomp RelativeComp spacepan SpacePan cleardrive ClearDrive)
 
 list (LENGTH DEMOS count)
 math (EXPR last "${count} - 1")

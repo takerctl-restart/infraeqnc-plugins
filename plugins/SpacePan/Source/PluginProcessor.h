@@ -1,0 +1,65 @@
+#pragma once
+
+#include "SpatialEngine.h"
+#include <juce_audio_processors/juce_audio_processors.h>
+
+namespace ParamId {
+inline constexpr const char* azimuth = "azimuth";
+inline constexpr const char* distance = "distance";
+inline constexpr const char* width = "width";
+inline constexpr const char* depth = "depth";
+inline constexpr const char* itdBand = "itdBand";
+inline constexpr const char* roomPresence = "roomPresence";
+inline constexpr const char* roomSize = "roomSize";
+inline constexpr const char* absorption = "absorption";
+inline constexpr const char* decay = "decay";
+inline constexpr const char* direct = "direct";
+inline constexpr const char* early = "early";
+inline constexpr const char* late = "late";
+inline constexpr const char* mix = "mix";
+} // namespace ParamId
+
+class SpacePanProcessor : public juce::AudioProcessor
+{
+public:
+    SpacePanProcessor();
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "SpacePan"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 20.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
+
+    float stereoness() const { return engine.stereoness(); }
+
+    // The ITD Band knob reads "Full" at the top of its range.
+    static constexpr float kItdBandMinHz = 500.0f;
+    static constexpr float kItdBandFullHz = 4000.0f;
+    static bool isItdFull(float hz) { return hz >= kItdBandFullHz - 0.5f; }
+
+    juce::AudioProcessorValueTreeState state;
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    float value(const char* id) const { return state.getRawParameterValue(id)->load(); }
+
+    space::SpatialEngine engine;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpacePanProcessor)
+};

@@ -28,3 +28,5 @@ build() { # name  plugin-folder
 build widechorus WideChorus
 build finetune FineTune
 build relativecomp RelativeComp
+build spacepan SpacePan
+build cleardrive ClearDrive

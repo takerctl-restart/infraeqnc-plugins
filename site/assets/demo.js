@@ -44,6 +44,11 @@ function format(p, v) {
     case 'steps': return signed(Math.round(v), 0);
     case 'count': return String(Math.round(v));
     case 'cents': return `${signed(v, 2)} ¢`;
+    case 'deg': return `${v.toFixed(1)} deg`;
+    case 'm': return `${v.toFixed(2)} m`;
+    case 'm1': return `${v.toFixed(1)} m`;
+    case 'itd': return v >= 3999.5 ? 'Full' : `${Math.round(v)} Hz`;
+    case 'gate': return v <= -79.9 ? 'Off' : `${v.toFixed(1)} dB`;
     default: return v.toFixed(2);
   }
 }
@@ -721,7 +726,7 @@ if (manifest.ui) {
   const mod = await import(new URL(manifest.ui, base));
   const setValue = (i, v) => { values[i] = v; sendParam(i); };
   pluginMeters = mod.mount({
-    el: pluginEl, manifest, params, values, indexOf, setValue, format, toNorm, fromNorm, bindControl, makeKnob,
+    el: pluginEl, manifest, params, values, indexOf, setValue, format, toNorm, fromNorm, bindControl, makeKnob, makeSection,
     valueEntry: openValueEntry, valueFromText, withTypeHint,
     header: () => `<div class="ix-head"><span class="ix-name">${manifest.name}</span><span class="ix-brand">infræqnc</span></div>`,
   }) ?? null;

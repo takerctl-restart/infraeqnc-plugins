@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClearDrive — infræqnc</title>
+<meta name="description" content="キャビネットの特性を組み込んだ、エレキギター用の歪みエフェクター。ブラウザで自分の音源を使って試せます。">
+<link rel="stylesheet" href="../assets/style.css">
+<script type="module" src="../assets/demo.js"></script>
+<!-- Cloudflare Web Analytics: page views only, no cookies (CSP in site/_headers allows these two hosts) -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2a81d0f5cfc8446185e4b1e1c38216f7"}'></script>
+</head>
+<body>
+<header class="band band-head">
+  <div class="wrap head">
+    <a class="brand" href="../">infræqnc</a>
+    <nav class="head-nav">
+      <a href="../#install">導入</a>
+      <a href="https://github.com/takerctl-restart/infraeqnc-plugins">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap with-side wide">
+<nav class="side-list" aria-label="プラグイン">
+  <h2><a href="../">プラグイン</a></h2>
+  <ul>
+    <li><a href="../widechorus/">WideChorus</a></li>
+    <li><a href="../relativecomp/">RelativeComp</a></li>
+    <li><a href="../finetune/">FineTune</a></li>
+    <li><a href="../spacepan/">SpacePan</a></li>
+    <li><a href="./" aria-current="page">ClearDrive</a></li>
+  </ul>
+</nav>
+
+<main>
+  <section class="intro">
+    <div>
+      <h1>ClearDrive</h1>
+      <p class="lead">キャビネットの特性を組み込んだ、エレキギター用の歪みエフェクター。</p>
+    </div>
+    <div class="get">
+      <a class="btn-download" href="{{dl:cleardrive}}/ClearDrive-{{version:cleardrive}}.zip">ダウンロード<!--release:cleardrive--><small>ClearDrive {{version:cleardrive}}</small><!--/release:cleardrive--></a>
+      <span class="get-meta">無料 · VST3 · Windows 64 bit<!--release:cleardrive--> · {{size:ClearDrive-{{version:cleardrive}}.zip}}<!--/release:cleardrive--></span>
+      <!--release:cleardrive--><a class="get-meta dl-meta" href="#sha256">v{{version:cleardrive}} · SHA-256<span class="hash">{{sha:ClearDrive-{{version:cleardrive}}.zip}}</span></a><!--/release:cleardrive-->
+    </div>
+  </section>
+
+  <section class="demo" data-demo="manifest.json" aria-label="ブラウザで試す">
+    <div class="transport">
+      <button class="play" type="button" aria-label="再生" aria-pressed="false" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-play" d="M6 4l10 6-10 6z"/><path class="i-stop" d="M5 5h10v10H5z"/></svg>
+      </button>
+      <button class="bypass" type="button" aria-pressed="false">バイパス</button>
+      <label class="match"><input type="checkbox" checked> 音量をそろえる <span class="gain"></span></label>
+      <span class="keys"><kbd>Space</kbd> 再生 <kbd>B</kbd> バイパス</span>
+    </div>
+
+    <div class="wave" data-state="empty">
+      <canvas></canvas>
+      <div class="wave-empty">
+        <p class="wave-call">試したい音源をここにドロップ</p>
+        <p class="wave-actions">
+          <label class="btn-plain">ファイルを選ぶ<input class="vh" type="file" accept="audio/*"></label>
+          <button class="btn-plain use-sample" type="button">見本の音源で試す</button>
+        </p>
+        <p class="wave-note">音源はこのブラウザの中だけで再生し、どこにも送りません。</p>
+      </div>
+      <p class="file-name" aria-live="polite"></p>
+      <label class="btn-plain wave-change">別の音源<input class="vh" type="file" accept="audio/*"></label>
+    </div>
+    <p class="wave-hint">波形をドラッグするとその範囲を繰り返します。範囲の端はつまんで動かせます。クリックすると全体に戻り、その位置から再生します。音源は波形へドロップしても差し替えられます。プラグインの値は右クリックで打ち込めます。</p>
+
+    <div class="plugin"></div>
+  </section>
+
+  <section class="details">
+    <div>
+      <h2>特徴</h2>
+      <ul>
+        <li>120 Hz と 2.5 kHz で三つの帯域に分けて歪ませます。帯域をまたぐ濁りが、分けない場合より約 10 dB 小さくなり、和音の構成音がつぶれにくくなります。</li>
+        <li>キャビネットの特性を組み込んであります。一般的なキャビネットより 5 kHz から上を多く残し、8 kHz では約 19 dB 多く残ります。</li>
+        <li>16 倍のオーバーサンプリングで、折り返しの雑音を −90 dB 以下に抑えます。</li>
+        <li>Width で左右に広げても、モノラルにまとめた音は変わりません。</li>
+        <li>プリセット Default、Backing、Lead が入っています。自分の設定もプリセットとして保存できます。</li>
+      </ul>
+    </div>
+    <div>
+      <h2>動作環境</h2>
+      <dl>
+        <dt>形式</dt><dd>VST3（Windows 64 bit）</dd>
+        <dt>入出力</dt><dd>モノラルまたはステレオ。ステレオの入力は左右を混ぜてから処理し、ステレオで出します</dd>
+        <dt>遅延</dt><dd>40 サンプル。48 kHz で約 0.8 ms です。DAW に通知するので、自動で補正されます</dd>
+        <dt>ライセンス</dt><dd>配布するプラグインは <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPLv3</a> です。JUCE を AGPLv3 のもとで使っているためです。プラグインのために書いたソースコードは <a href="https://github.com/takerctl-restart/infraeqnc-plugins/blob/main/LICENSE">MIT License</a> でも使えます。含まれる部品のライセンスは zip の THIRD_PARTY_NOTICES.txt にあります</dd>
+      </dl>
+      <h2>導入</h2>
+      <ol>
+        <li>zip を展開すると、中に <code>ClearDrive.vst3</code> フォルダーがあります。このフォルダーを <code>C:\Program Files\Common Files\VST3</code> へそのまま入れてください。</li>
+        <li>DAW でプラグインを再スキャンしてください。</li>
+      </ol>
+    </div>
+  </section>
+  <!--release:cleardrive-->
+  <section class="sums" id="sha256">
+    <h2>SHA-256</h2>
+    <dl>
+      <dt>ClearDrive-{{version:cleardrive}}.zip</dt><dd><code>{{sha:ClearDrive-{{version:cleardrive}}.zip}}</code></dd>
+      <dt>版</dt><dd>v{{version:cleardrive}}<!--run:cleardrive-->（<a href="{{run:cleardrive}}">ビルドした GitHub Actions の実行</a>）<!--/run:cleardrive--></dd>
+      <dt>一覧</dt><dd><a href="{{dl:cleardrive}}/SHA256SUMS.txt">SHA256SUMS.txt</a>（この版の値）</dd>
+      <dt>過去の版</dt><dd><a href="{{releases:cleardrive}}">GitHub の Releases</a>（版ごとの zip と SHA-256）</dd>
+    </dl>
+    <p>ダウンロードした zip の値を PowerShell で表示して、上の値と同じか確かめてください。大文字と小文字の違いは問いません。</p>
+    <pre><code>Get-FileHash .\ClearDrive-{{version:cleardrive}}.zip -Algorithm SHA256</code></pre>
+    <!--attest:cleardrive-->
+    <p>GitHub CLI があれば、zip がこのリポジトリの GitHub Actions で作られたものかも確かめられます。</p>
+    <pre><code>gh attestation verify .\ClearDrive-{{version:cleardrive}}.zip --repo takerctl-restart/infraeqnc-plugins</code></pre>
+    <!--/attest:cleardrive-->
+  </section>
+  <!--/release:cleardrive-->
+</main>
+</div>
+<footer class="band band-foot">
+  <div class="wrap site-foot">
+    <p><a href="https://github.com/takerctl-restart/infraeqnc-plugins">ソースコード</a> · <a href="https://github.com/takerctl-restart/infraeqnc-plugins/issues/new/choose">不具合の報告・要望</a></p>
+    <p>配布しているプラグインは <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPLv3</a> です。JUCE を AGPLv3 のもとで使っているためです。プラグインのために書いたソースコードは <a href="https://github.com/takerctl-restart/infraeqnc-plugins/blob/main/LICENSE">MIT License</a> でも使えます。</p>
+    <p>ページの閲覧数を Cloudflare Web Analytics で数えています。Cookie は使いません。音源は送りません。</p>
+    <p>VST は Steinberg Media Technologies GmbH の登録商標です。</p>
+  </div>
+</footer>
+</body>
+</html>

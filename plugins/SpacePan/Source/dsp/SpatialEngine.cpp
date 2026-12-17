@@ -1,0 +1,445 @@
+#include "SpatialEngine.h"
+
+namespace space {
+
+namespace {
+
+constexpr double kMaxReflectionSeconds = 0.75;
+constexpr double kParamGlideSeconds = 0.03;
+constexpr double kReverbHighPassHz = 100.0;
+// Walls absorb high frequencies: 6 dB/oct roll-off from these frequencies
+// for reflections off one wall and off two walls.
+constexpr double kWallCutoffHz[2] = { 8000.0, 6000.0 };
+// Short allpass chains that blur the early reflections the way real, slightly
+// uneven walls do, so sharp attacks do not come back as distinct copies.
+// Different lengths per ear keep the two sides apart.
+constexpr double kEarlyDiffuserMs[2][3] = { { 1.13, 1.87, 2.71 }, { 1.29, 2.03, 2.93 } };
+constexpr float kEarlyDiffuserGain = 0.5f;
+constexpr double kStereoEnvSeconds = 0.3;
+constexpr double kStereoGlideSeconds = 0.2;
+// Bell EQ on the room sound only, for the 2-3 kHz range that tends to pile up.
+constexpr double kPresenceHz = 2500.0;
+constexpr double kPresenceQ = 1.0;
+
+// Air absorption is negligible close to the listener; further away the
+// highs roll off gradually.
+double airCutoffHz(double r)
+{
+    if (r <= 2.0)
+        return 1e9;
+    return 22000.0 / (1.0 + (r - 2.0) / 15.0);
+}
+
+double distanceGain(double r) { return 1.0 / std::max(r, 1.0); }
+
+// highItdShare: how much of the time difference the band above the ITD
+// crossover gets (direct sound only). 1 = all frequencies, 0 = none.
+void fillHeadTap(TapTarget& tap, double lateralDeg, double depth, double sampleRate,
+                 double delaySamples, double gain, double lowpassHz, double highItdShare = 1.0)
+{
+    const HeadPose pose = headPose(lateralDeg, depth);
+    for (int e = 0; e < 2; ++e)
+    {
+        const double itd = pose.ear[e].delaySeconds * sampleRate;
+        tap.delay[e] = delaySamples + itd;
+        tap.delayHigh[e] = delaySamples + highItdShare * itd;
+        tap.gain[e] = (float) (gain * pose.ear[e].gain);
+        tap.alpha[e] = pose.ear[e].alpha;
+    }
+    tap.lowpassHz = lowpassHz;
+}
+
+} // namespace
+
+Room Room::fromSize(double size)
+{
+    Room r;
+    r.width = size;
+    r.length = size * 1.3;
+    r.height = std::clamp(size * 0.35, 2.5, 12.0);
+    // Slightly off-centre, so mirrored walls do not arrive at exactly the same time.
+    r.listenerX = r.width * 0.47;
+    r.listenerY = r.length * 0.4;
+    r.listenerZ = std::min(1.6, r.height * 0.5);
+    return r;
+}
+
+double Room::rt60(double absorption, double decay) const
+{
+    const double sabine = 0.161 * volume() / (surface() * std::max(0.01, absorption));
+    return std::clamp(sabine * decay, 0.1, 20.0);
+}
+
+double computeTaps(const Room& room, double lateralDeg, double distance, double depth,
+                   double absorption, double sampleRate, double baseDelay, double highItdShare,
+                   std::array<TapTarget, kNumTaps>& taps)
+{
+    const double phi = lateralDeg * kPi / 180.0;
+
+    // Direct sound, with the near-field level difference between the ears.
+    {
+        const double sx = distance * std::sin(phi), sy = distance * std::cos(phi);
+        fillHeadTap(taps[0], lateralDeg, depth, sampleRate, baseDelay,
+                    distanceGain(distance), airCutoffHz(distance), highItdShare);
+        for (int e = 0; e < 2; ++e)
+        {
+            const double ex = (e == 0 ? -kHeadRadius : kHeadRadius);
+            const double rEar = std::hypot(sx - ex, sy);
+            taps[0].gain[e] *= (float) std::pow(distance / rEar, depth);
+        }
+    }
+
+    // Source inside the room, at the same height as the listener's ears.
+    const double m = 0.1;
+    const double src[3] = {
+        std::clamp(room.listenerX + distance * std::sin(phi), m, room.width - m),
+        std::clamp(room.listenerY + distance * std::cos(phi), m, room.length - m),
+        room.listenerZ,
+    };
+    const double dims[3] = { room.width, room.length, room.height };
+    const double lis[3] = { room.listenerX, room.listenerY, room.listenerZ };
+
+    // Image coordinates per axis with their reflection count, up to order 2.
+    double img[3][5];
+    int ord[3][5];
+    for (int a = 0; a < 3; ++a)
+    {
+        const double s = src[a], L = dims[a];
+        const double c[5] = { s, -s, 2 * L - s, 2 * L + s, -2 * L + s };
+        const int o[5] = { 0, 1, 1, 2, 2 };
+        for (int i = 0; i < 5; ++i)
+        {
+            img[a][i] = c[i];
+            ord[a][i] = o[i];
+        }
+    }
+
+    const double reflect = std::sqrt(std::max(0.0, 1.0 - absorption));
+    int t = 1;
+    double secondOrderSum = 0.0;
+    int secondOrderCount = 0;
+    for (int ix = 0; ix < 5; ++ix)
+        for (int iy = 0; iy < 5; ++iy)
+            for (int iz = 0; iz < 5; ++iz)
+            {
+                const int order = ord[0][ix] + ord[1][iy] + ord[2][iz];
+                if (order < 1 || order > 2)
+                    continue;
+                const double dx = img[0][ix] - lis[0];
+                const double dy = img[1][iy] - lis[1];
+                const double dz = img[2][iz] - lis[2];
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const double lateral = std::asin(std::clamp(dx / r, -1.0, 1.0)) * 180.0 / kPi;
+                const double extra = std::max(0.0, (r - distance) / kSpeedOfSound);
+                const double gain = std::pow(reflect, order) * distanceGain(r);
+                const double lp = std::min(airCutoffHz(r), order == 1 ? kWallCutoffHz[0] : kWallCutoffHz[1]);
+                fillHeadTap(taps[(size_t) t], lateral, depth, sampleRate,
+                            baseDelay + extra * sampleRate, gain, lp);
+                ++t;
+                if (order == 2)
+                {
+                    secondOrderSum += extra;
+                    ++secondOrderCount;
+                }
+            }
+    return secondOrderSum / std::max(1, secondOrderCount);
+}
+
+// ---------------------------------------------------------------------------
+
+void SourceRenderer::prepare(double sampleRate, int maxDelaySamples)
+{
+    fs = sampleRate;
+    line.prepare(maxDelaySamples);
+    // The direct sound only needs the head delays.
+    const int directMax = (int) std::ceil(4.0 * kHeadRadius / kSpeedOfSound * fs) + 16;
+    lowLine.prepare(directMax);
+    highLine.prepare(directMax);
+    split.setup(crossoverHz, fs);
+    reset();
+}
+
+void SourceRenderer::reset()
+{
+    line.reset();
+    lowLine.reset();
+    highLine.reset();
+    split.reset();
+    for (auto& tap : taps)
+        for (auto& e : tap.ear)
+            e = Ear {};
+    snap = true;
+}
+
+void SourceRenderer::setCrossover(double hz)
+{
+    hz = std::clamp(hz, 100.0, 0.4 * fs);
+    if (std::abs(hz - crossoverHz) < 0.001 * crossoverHz)
+        return;
+    // New coefficients only; the filter state carries on, so a gliding
+    // crossover stays click-free.
+    crossoverHz = hz;
+    split.setup(hz, fs);
+}
+
+void SourceRenderer::setTargets(const std::array<TapTarget, kNumTaps>& targets, int n)
+{
+    for (int t = 0; t < kNumTaps; ++t)
+    {
+        const TapTarget& tt = targets[(size_t) t];
+        const float lpA = onePoleCoeff(tt.lowpassHz, fs);
+        for (int e = 0; e < 2; ++e)
+        {
+            Ear& ear = taps[(size_t) t].ear[e];
+            if (snap)
+            {
+                ear.delay = tt.delay[e];
+                ear.delayHigh = tt.delayHigh[e];
+                ear.gain = tt.gain[e];
+                ear.delayStep = 0;
+                ear.delayHighStep = 0;
+                ear.gainStep = 0;
+            }
+            else
+            {
+                ear.delayStep = (tt.delay[e] - ear.delay) / n;
+                ear.delayHighStep = (tt.delayHigh[e] - ear.delayHigh) / n;
+                ear.gainStep = (tt.gain[e] - ear.gain) / (float) n;
+            }
+            ear.shelf = ShelfCoeffs::make(tt.alpha[e], fs);
+            ear.lpA = lpA;
+        }
+    }
+    snap = false;
+}
+
+void SourceRenderer::process(const float* in, float inGain, float* directL, float* directR,
+                             float* earlyL, float* earlyR, int n)
+{
+    for (int s = 0; s < n; ++s)
+    {
+        const float x0 = in[s] * inGain;
+        line.write(x0);
+        float lo, hi;
+        split.process(x0, lo, hi);
+        lowLine.write(lo);
+        highLine.write(hi);
+        for (int t = 0; t < kNumTaps; ++t)
+        {
+            float* outs[2] = { t == 0 ? directL : earlyL, t == 0 ? directR : earlyR };
+            for (int e = 0; e < 2; ++e)
+            {
+                Ear& ear = taps[(size_t) t].ear[e];
+                const float x = t == 0 ? lowLine.readCubic(ear.delay) + highLine.readCubic(ear.delayHigh)
+                                       : line.readCubic(ear.delay);
+                ear.delayHigh += ear.delayHighStep;
+                const float y = ear.shelf.b0 * x + ear.shelf.b1 * ear.x1 - ear.shelf.a1 * ear.y1;
+                ear.x1 = x;
+                ear.y1 = y;
+                ear.lp = (1.0f - ear.lpA) * y + ear.lpA * ear.lp;
+                outs[e][s] += ear.lp * ear.gain;
+                ear.delay += ear.delayStep;
+                ear.gain += ear.gainStep;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+void SpatialEngine::prepare(double sampleRate)
+{
+    fs = sampleRate;
+    baseDelay = (int) std::ceil(kHeadRadius / kSpeedOfSound * fs) + 2;
+    const int maxDelay = (int) (kMaxReflectionSeconds * fs) + baseDelay * 2 + 8;
+    for (auto& r : renderer)
+        r.prepare(fs, maxDelay);
+    late.prepare(fs);
+    for (auto& hp : earlyHp)
+        hp.setHighPass(kReverbHighPassHz, fs);
+    lateHp.setHighPass(kReverbHighPassHz, fs);
+    for (int e = 0; e < 2; ++e)
+        earlyDiffuser[e].prepare(kEarlyDiffuserMs[e], 3, fs, kEarlyDiffuserGain);
+    presenceDb = 1e9; // forces the EQ coefficients on the first chunk
+    reset();
+}
+
+void SpatialEngine::updatePresence(double db)
+{
+    if (std::abs(db - presenceDb) < 0.01)
+        return;
+    presenceDb = db;
+    for (auto& f : earlyPresence)
+        f.setPeak(kPresenceHz, kPresenceQ, db, fs);
+    latePresence.setPeak(kPresenceHz, kPresenceQ, db, fs);
+}
+
+void SpatialEngine::reset()
+{
+    for (auto& r : renderer)
+        r.reset();
+    late.reset();
+    for (auto& hp : earlyHp)
+        hp.reset();
+    lateHp.reset();
+    for (auto& d : earlyDiffuser)
+        d.reset();
+    for (auto& f : earlyPresence)
+        f.reset();
+    latePresence.reset();
+    sideEnv = midEnv = stereo = 0.0;
+    stereoAtomic.store(0.0f);
+    snap = true;
+}
+
+void SpatialEngine::process(const float* inL, const float* inR, float* outL, float* outR, int n)
+{
+    for (int pos = 0; pos < n; pos += kChunk)
+    {
+        const int len = std::min(kChunk, n - pos);
+        processChunk(inL + pos, inR ? inR + pos : nullptr, outL + pos, outR + pos, len);
+    }
+}
+
+void SpatialEngine::smoothParams(int n)
+{
+    const double shareTarget = target.itdFullBand ? 1.0 : 0.0;
+    if (snap)
+    {
+        cur = target;
+        highItdShare = shareTarget;
+        return;
+    }
+    const double k = 1.0 - std::exp(-n / (kParamGlideSeconds * fs));
+    auto lin = [k](double& c, double t) { c += k * (t - c); };
+    auto logs = [k](double& c, double t) { c = std::exp(std::log(c) + k * (std::log(t) - std::log(c))); };
+    lin(cur.azimuthDeg, target.azimuthDeg);
+    logs(cur.distance, target.distance);
+    lin(cur.width, target.width);
+    lin(cur.depth, target.depth);
+    logs(cur.roomSize, target.roomSize);
+    lin(cur.absorption, target.absorption);
+    logs(cur.decay, target.decay);
+    lin(cur.directDb, target.directDb);
+    lin(cur.earlyDb, target.earlyDb);
+    lin(cur.lateDb, target.lateDb);
+    lin(cur.mix, target.mix);
+    lin(cur.roomPresenceDb, target.roomPresenceDb);
+    logs(cur.itdCrossoverHz, target.itdCrossoverHz);
+    lin(highItdShare, shareTarget);
+}
+
+void SpatialEngine::processChunk(const float* inL, const float* inR, float* outL, float* outR, int n)
+{
+    float a[kChunk], b[kChunk];
+    for (int s = 0; s < n; ++s)
+    {
+        a[s] = inL[s];
+        b[s] = inR ? inR[s] : 0.0f;
+    }
+
+    // How far the input is from mono. A mono signal on a stereo track
+    // collapses to one source instead of two identical ones apart.
+    if (inR)
+    {
+        double side = 0, mid = 0;
+        for (int s = 0; s < n; ++s)
+        {
+            const double m = 0.5 * (a[s] + b[s]), d = 0.5 * (a[s] - b[s]);
+            mid += m * m;
+            side += d * d;
+        }
+        const double ke = 1.0 - std::exp(-n / (kStereoEnvSeconds * fs));
+        midEnv += ke * (mid / n - midEnv);
+        sideEnv += ke * (side / n - sideEnv);
+        if (midEnv + sideEnv > 1e-12)
+        {
+            const double goal = std::clamp(4.0 * std::sqrt(sideEnv / (midEnv + sideEnv)), 0.0, 1.0);
+            const double ks = 1.0 - std::exp(-n / (kStereoGlideSeconds * fs));
+            stereo += ks * (goal - stereo);
+        }
+    }
+    else
+    {
+        stereo = 0.0;
+    }
+    stereoAtomic.store((float) stereo, std::memory_order_relaxed);
+
+    smoothParams(n);
+    updatePresence(cur.roomPresenceDb);
+
+    const Room room = Room::fromSize(cur.roomSize);
+    std::array<TapTarget, kNumTaps> taps;
+    double lateDelay = 0.0;
+
+    float dirL[kChunk] {}, dirR[kChunk] {}, erL[kChunk] {}, erR[kChunk] {};
+    float lateIn[kChunk];
+
+    if (inR)
+    {
+        const double spread = cur.width * kMaxSpreadDeg * stereo;
+        // Keeps a mono input at its level and an uncorrelated stereo input at its power.
+        const float g = (float) (0.5 + (std::sqrt(0.5) - 0.5) * stereo);
+        const double az[2] = { std::clamp(cur.azimuthDeg - spread, -90.0, 90.0),
+                               std::clamp(cur.azimuthDeg + spread, -90.0, 90.0) };
+        for (int i = 0; i < 2; ++i)
+        {
+            lateDelay += 0.5 * computeTaps(room, az[i], cur.distance, cur.depth, cur.absorption,
+                                           fs, baseDelay, highItdShare, taps);
+            renderer[i].setCrossover(cur.itdCrossoverHz);
+            renderer[i].setTargets(taps, n);
+            renderer[i].process(i == 0 ? a : b, g, dirL, dirR, erL, erR, n);
+        }
+        for (int s = 0; s < n; ++s)
+            lateIn[s] = latePresence.process(lateHp.process(g * (a[s] + b[s])));
+    }
+    else
+    {
+        lateDelay = computeTaps(room, cur.azimuthDeg, cur.distance, cur.depth, cur.absorption,
+                                fs, baseDelay, highItdShare, taps);
+        renderer[0].setCrossover(cur.itdCrossoverHz);
+        renderer[0].setTargets(taps, n);
+        renderer[0].process(a, 1.0f, dirL, dirR, erL, erR, n);
+        for (int s = 0; s < n; ++s)
+            lateIn[s] = latePresence.process(lateHp.process(a[s]));
+    }
+
+    FdnTargets ft;
+    const double rt = room.rt60(cur.absorption, cur.decay);
+    const double criticalDistance = 0.057 * std::sqrt(room.volume() / rt);
+    ft.predelaySeconds = lateDelay + (double) baseDelay / fs;
+    ft.meanFreePath = 4.0 * room.volume() / room.surface();
+    ft.rt60 = rt;
+    ft.energy = 1.0 / (criticalDistance * criticalDistance);
+    late.setTargets(ft, n);
+
+    float tailL[kChunk], tailR[kChunk];
+    late.process(lateIn, tailL, tailR, n);
+
+    const float dry = (float) std::min(1.0, 2.0 * (1.0 - cur.mix));
+    const float wet = (float) std::min(1.0, 2.0 * cur.mix);
+    const float dirT = dry * dbToGain(cur.directDb);
+    const float erT = wet * dbToGain(cur.earlyDb);
+    const float lateT = wet * dbToGain(cur.lateDb);
+    if (snap)
+    {
+        directGain = dirT;
+        earlyGain = erT;
+        lateGain = lateT;
+    }
+    const float dD = (dirT - directGain) / n, dE = (erT - earlyGain) / n, dLt = (lateT - lateGain) / n;
+
+    for (int s = 0; s < n; ++s)
+    {
+        directGain += dD;
+        earlyGain += dE;
+        lateGain += dLt;
+        const float el = earlyPresence[0].process(earlyHp[0].process(earlyDiffuser[0].process(erL[s])));
+        const float er = earlyPresence[1].process(earlyHp[1].process(earlyDiffuser[1].process(erR[s])));
+        outL[s] = directGain * dirL[s] + earlyGain * el + lateGain * tailL[s];
+        outR[s] = directGain * dirR[s] + earlyGain * er + lateGain * tailR[s];
+    }
+    snap = false;
+}
+
+} // namespace space

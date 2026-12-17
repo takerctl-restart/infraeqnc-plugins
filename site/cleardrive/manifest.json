@@ -1,0 +1,190 @@
+{
+  "name": "ClearDrive",
+  "wasm": "cleardrive.wasm",
+  "ui": "../assets/ui-cleardrive.js",
+  "meterCount": 0,
+  "monoInput": true,
+  "params": [
+    {
+      "id": "gain",
+      "name": "Gain",
+      "min": 0,
+      "max": 66,
+      "default": 36,
+      "unit": "db",
+      "tip": "歪ませる量です。2 段のクリップに半分ずつかかります"
+    },
+    {
+      "id": "tight",
+      "name": "Tight",
+      "min": 40,
+      "max": 250,
+      "centre": 100,
+      "default": 80,
+      "unit": "hz",
+      "tip": "歪ませる前に低音を削るハイパスです。上げるほど低音が締まります"
+    },
+    {
+      "id": "low",
+      "name": "Low Drive",
+      "min": -24,
+      "max": 12,
+      "default": 0,
+      "unit": "db",
+      "tip": "120 Hz より低い帯域の歪みを足し引きします"
+    },
+    {
+      "id": "mid",
+      "name": "Mid Drive",
+      "min": -24,
+      "max": 12,
+      "default": 0,
+      "unit": "db",
+      "tip": "120 Hz から 2.5 kHz までの帯域の歪みを足し引きします"
+    },
+    {
+      "id": "high",
+      "name": "High Drive",
+      "min": -24,
+      "max": 12,
+      "default": -6,
+      "unit": "db",
+      "tip": "2.5 kHz より高い帯域の歪みを足し引きします"
+    },
+    {
+      "id": "harmonics",
+      "name": "Harmonics",
+      "min": 0,
+      "max": 1,
+      "default": 0.3,
+      "unit": "pct",
+      "tip": "偶数次の倍音を足します。高い帯域ではエキサイターの役目もします"
+    },
+    {
+      "id": "mud",
+      "name": "Mud 300",
+      "min": -8,
+      "max": 0,
+      "default": -4,
+      "unit": "db",
+      "tip": "300 Hz のこもりを削ります"
+    },
+    {
+      "id": "presence",
+      "name": "Presence 4k",
+      "min": -6,
+      "max": 6,
+      "default": 0,
+      "unit": "db",
+      "tip": "4 kHz を上げ下げします"
+    },
+    {
+      "id": "lead",
+      "name": "Lead Boost",
+      "min": 0,
+      "max": 12,
+      "default": 0,
+      "unit": "db",
+      "tip": "Lead Freq のあたりを持ち上げます。歪ませる前と後の両方にかかるので、音が前に出て伸びます"
+    },
+    {
+      "id": "leadFreq",
+      "name": "Lead Freq",
+      "min": 1000,
+      "max": 4000,
+      "centre": 2000,
+      "default": 2000,
+      "unit": "hz",
+      "tip": "Lead Boost で持ち上げる中心の周波数です"
+    },
+    {
+      "id": "hiCut",
+      "name": "Hi-Cut",
+      "min": 6000,
+      "max": 16000,
+      "centre": 10000,
+      "default": 10000,
+      "unit": "hz",
+      "tip": "これより高い音を削ります。Cab を切っても効きます"
+    },
+    {
+      "id": "air",
+      "name": "Air 12k",
+      "min": 0,
+      "max": 6,
+      "default": 0,
+      "unit": "db",
+      "tip": "12 kHz より上を持ち上げます"
+    },
+    {
+      "id": "cab",
+      "name": "Cab",
+      "type": "bool",
+      "default": 1,
+      "tip": "キャビネットの特性をオンにします。5 kHz より上を一般的なキャビネットより多く残します"
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": "pct",
+      "tip": "左右に広げる量です。0 % で左右は同じ音になります。どこまで上げても、モノラルにまとめた音は変わりません"
+    },
+    {
+      "id": "gate",
+      "name": "Gate",
+      "min": -80,
+      "max": -30,
+      "default": -80,
+      "unit": "gate",
+      "tip": "これより小さい音を消すゲートです。左端の Off では働きません"
+    },
+    {
+      "id": "output",
+      "name": "Output",
+      "min": -24,
+      "max": 12,
+      "default": 0,
+      "unit": "db",
+      "tip": "出力の音量です"
+    }
+  ],
+  "layout": {
+    "sections": [
+      {
+        "label": "Drive",
+        "knobs": [
+          "gain",
+          "tight",
+          "low",
+          "mid",
+          "high",
+          "harmonics"
+        ]
+      },
+      {
+        "label": "Tone",
+        "knobs": [
+          "mud",
+          "presence",
+          "lead",
+          "leadFreq",
+          "hiCut",
+          "air"
+        ]
+      },
+      {
+        "toggle": "cab",
+        "label": "Cab",
+        "dim": false,
+        "knobs": [
+          "width",
+          "gate",
+          "output"
+        ]
+      }
+    ]
+  }
+}

@@ -31,6 +31,8 @@ enable_testing()
 add_subdirectory(plugins/WideChorus)
 add_subdirectory(plugins/RelativeComp)
 add_subdirectory(plugins/FineTune)
+add_subdirectory(plugins/SpacePan)
+add_subdirectory(plugins/ClearDrive)
 
 # Shared code: typing a value (shared/infraeqnc/ValueEntry.h), checked against the same cases as the demo's JavaScript
 juce_add_console_app(ValueEntryTests PRODUCT_NAME "ValueEntryTests" VERSION 1.0.0)

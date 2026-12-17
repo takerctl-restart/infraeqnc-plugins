@@ -1,0 +1,160 @@
+{
+  "name": "SpacePan",
+  "wasm": "spacepan.wasm",
+  "ui": "../assets/ui-spacepan.js",
+  "meterCount": 1,
+  "params": [
+    {
+      "id": "azimuth",
+      "name": "Azimuth",
+      "min": -90,
+      "max": 90,
+      "default": 0,
+      "unit": "deg",
+      "tip": "音源の左右の向きです。-90° が真左、+90° が真右です。部屋の図の中で音源をドラッグしても動かせます"
+    },
+    {
+      "id": "distance",
+      "name": "Distance",
+      "min": 0.3,
+      "max": 20,
+      "centre": 2,
+      "default": 1.5,
+      "unit": "m",
+      "tip": "聴き手から音源までの距離です。近いほど左右の耳の音量差が大きくなります"
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "min": 0,
+      "max": 1,
+      "default": 0.5,
+      "unit": "pct",
+      "tip": "ステレオの入力を二つの音源として左右に離す量です。100 % で左右に 45° ずつ離れます。モノラルの入力には効きません"
+    },
+    {
+      "id": "depth",
+      "name": "Spatial Depth",
+      "min": 0,
+      "max": 1,
+      "default": 0.6,
+      "unit": "pct",
+      "tip": "頭の影による左右差の強さです。遠い側の耳の音を最大 6 dB 下げるので、スピーカーで聴いても左右が分かります"
+    },
+    {
+      "id": "itdBand",
+      "name": "ITD Band",
+      "min": 500,
+      "max": 4000,
+      "centre": 1414,
+      "default": 4000,
+      "unit": "itd",
+      "tip": "この周波数より低い音に、左右の耳に届く時間差を付けます。右端の Full では全帯域に付けます"
+    },
+    {
+      "id": "roomSize",
+      "name": "Room Size",
+      "min": 3,
+      "max": 40,
+      "centre": 10,
+      "default": 10,
+      "unit": "m1",
+      "tip": "部屋の幅です。奥行きは幅の 1.3 倍、高さは 0.35 倍になります"
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption",
+      "min": 0.05,
+      "max": 0.95,
+      "default": 0.35,
+      "unit": "pct",
+      "tip": "壁が音を吸う割合です。大きいほど残響が短くなります"
+    },
+    {
+      "id": "decay",
+      "name": "Decay",
+      "min": 0.5,
+      "max": 2,
+      "default": 1,
+      "unit": "pct",
+      "tip": "残響の長さを、部屋の大きさと吸音から求めた長さに対する割合で変えます"
+    },
+    {
+      "id": "roomPresence",
+      "name": "Room 2.5k",
+      "min": -12,
+      "max": 0,
+      "default": -3,
+      "unit": "db",
+      "tip": "部屋の響きの 2.5 kHz だけを下げます。直接音は変わりません。耳につく響きを抑えます"
+    },
+    {
+      "id": "direct",
+      "name": "Direct",
+      "min": -48,
+      "max": 6,
+      "default": 0,
+      "unit": "db",
+      "tip": "直接届く音の音量です。-48 dB で消えます"
+    },
+    {
+      "id": "early",
+      "name": "Early",
+      "min": -48,
+      "max": 6,
+      "default": -9,
+      "unit": "db",
+      "tip": "壁で 1 回か 2 回はね返った音の音量です。-48 dB で消えます"
+    },
+    {
+      "id": "late",
+      "name": "Late",
+      "min": -48,
+      "max": 6,
+      "default": -9,
+      "unit": "db",
+      "tip": "後から続く残響の音量です。-48 dB で消えます"
+    },
+    {
+      "id": "mix",
+      "name": "Dry/Wet",
+      "min": 0,
+      "max": 1,
+      "default": 0.5,
+      "unit": "pct",
+      "tip": "元の音と処理した音の割合です。50 % で両方とも元の大きさになります"
+    }
+  ],
+  "layout": {
+    "sections": [
+      {
+        "label": "Source",
+        "knobs": [
+          "azimuth",
+          "distance",
+          "width",
+          "depth",
+          "itdBand"
+        ]
+      },
+      {
+        "label": "Room",
+        "knobs": [
+          "roomSize",
+          "absorption",
+          "decay",
+          "roomPresence"
+        ]
+      },
+      {
+        "label": "Levels",
+        "knobs": [
+          "direct",
+          "early",
+          "late",
+          "mix"
+        ]
+      }
+    ]
+  }
+}

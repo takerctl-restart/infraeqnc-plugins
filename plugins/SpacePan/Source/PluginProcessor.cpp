@@ -1,0 +1,123 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "infraeqnc/State.h"
+
+SpacePanProcessor::SpacePanProcessor()
+    : AudioProcessor(BusesProperties()
+                         .withInput("Input", juce::AudioChannelSet::stereo(), true)
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      state(*this, nullptr, "SpacePan", createLayout())
+{
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLayout()
+{
+    using namespace juce;
+    using P = AudioParameterFloat;
+    AudioProcessorValueTreeState::ParameterLayout layout;
+
+    auto unit = [](const char* suffix, int decimals) {
+        return AudioParameterFloatAttributes().withLabel(suffix).withStringFromValueFunction(
+            [suffix, decimals](float v, int) { return String(v, decimals) + " " + suffix; });
+    };
+    auto percent = [] {
+        return AudioParameterFloatAttributes().withLabel("%").withStringFromValueFunction(
+            [](float v, int) { return String(juce::roundToInt(v * 100.0f)) + " %"; });
+    };
+
+    NormalisableRange<float> distance(0.3f, 20.0f, 0.01f);
+    distance.setSkewForCentre(2.0f);
+    NormalisableRange<float> room(3.0f, 40.0f, 0.1f);
+    room.setSkewForCentre(10.0f);
+
+    layout.add(std::make_unique<P>(ParameterID { ParamId::azimuth, 1 }, "Azimuth",
+                                   NormalisableRange<float>(-90.0f, 90.0f, 0.1f), 0.0f, unit("deg", 1)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::distance, 1 }, "Distance", distance, 1.5f, unit("m", 2)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::width, 1 }, "Width",
+                                   NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f, percent()));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::depth, 1 }, "Spatial Depth",
+                                   NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.6f, percent()));
+    NormalisableRange<float> itd(kItdBandMinHz, kItdBandFullHz, 1.0f);
+    itd.setSkewForCentre(1414.0f);
+    layout.add(std::make_unique<P>(ParameterID { ParamId::itdBand, 1 }, "ITD Band", itd, kItdBandFullHz,
+                                   AudioParameterFloatAttributes().withLabel("Hz").withStringFromValueFunction(
+                                       [](float v, int) { return isItdFull(v) ? String("Full") : String(roundToInt(v)) + " Hz"; })));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::roomSize, 1 }, "Room Size", room, 10.0f, unit("m", 1)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::absorption, 1 }, "Absorption",
+                                   NormalisableRange<float>(0.05f, 0.95f, 0.01f), 0.35f, percent()));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::decay, 1 }, "Decay",
+                                   NormalisableRange<float>(0.5f, 2.0f, 0.01f), 1.0f, percent()));
+    const space::Params defaults;
+    layout.add(std::make_unique<P>(ParameterID { ParamId::roomPresence, 1 }, "Room 2.5k",
+                                   NormalisableRange<float>(-12.0f, 0.0f, 0.1f), (float) defaults.roomPresenceDb, unit("dB", 1)));
+    struct Level { const char* id; const char* name; double defaultDb; };
+    for (const Level& lv : { Level { ParamId::direct, "Direct", defaults.directDb },
+                             Level { ParamId::early, "Early", defaults.earlyDb },
+                             Level { ParamId::late, "Late", defaults.lateDb } })
+        layout.add(std::make_unique<P>(ParameterID { lv.id, 1 }, lv.name,
+                                       NormalisableRange<float>(-48.0f, 6.0f, 0.1f), (float) lv.defaultDb, unit("dB", 1)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::mix, 1 }, "Dry/Wet",
+                                   NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f, percent()));
+    return layout;
+}
+
+bool SpacePanProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+{
+    const auto in = layouts.getMainInputChannelSet();
+    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+        && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
+}
+
+void SpacePanProcessor::prepareToPlay(double sampleRate, int)
+{
+    engine.prepare(sampleRate);
+    setLatencySamples(engine.latencySamples());
+}
+
+void SpacePanProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    space::Params p;
+    p.azimuthDeg = value(ParamId::azimuth);
+    p.distance = value(ParamId::distance);
+    p.width = value(ParamId::width);
+    p.depth = value(ParamId::depth);
+    p.roomSize = value(ParamId::roomSize);
+    p.absorption = value(ParamId::absorption);
+    p.decay = value(ParamId::decay);
+    p.directDb = value(ParamId::direct);
+    p.earlyDb = value(ParamId::early);
+    p.lateDb = value(ParamId::late);
+    p.mix = value(ParamId::mix);
+    p.roomPresenceDb = value(ParamId::roomPresence);
+    const float itd = value(ParamId::itdBand);
+    p.itdFullBand = isItdFull(itd);
+    if (!p.itdFullBand)
+        p.itdCrossoverHz = itd;
+    // The bottom of the level range mutes the layer.
+    for (double* db : { &p.directDb, &p.earlyDb, &p.lateDb })
+        if (*db <= -47.95)
+            *db = -200.0;
+    engine.setParams(p);
+
+    const bool monoIn = getTotalNumInputChannels() < 2;
+    const float* inL = buffer.getReadPointer(0);
+    const float* inR = monoIn ? nullptr : buffer.getReadPointer(1);
+    engine.process(inL, inR, buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples());
+}
+
+juce::AudioProcessorEditor* SpacePanProcessor::createEditor() { return new SpacePanEditor(*this); }
+
+void SpacePanProcessor::getStateInformation(juce::MemoryBlock& destData)
+{
+    if (auto xml = state.copyState().createXml())
+        copyXmlToBinary(*xml, destData);
+}
+
+void SpacePanProcessor::setStateInformation(const void* data, int sizeInBytes)
+{
+    ix::restoreState (state, data, sizeInBytes);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SpacePanProcessor(); }
