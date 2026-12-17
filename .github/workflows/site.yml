@@ -1,0 +1,168 @@
+# Builds the demo's WebAssembly, checks it against a native build of the same DSP,
+# and deploys the site to Cloudflare Workers: main goes live, other branches get a preview URL.
+# Before deploying, each plugin's version, SHA-256 and size from its latest release are written into the pages,
+# and publishing a release deploys main again so the pages always match the zips they link to.
+name: site
+
+on:
+  # Branches only: a release tag builds the zip (release.yml), and publishing it deploys main (below)
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.event_name == 'release' && 'refs/heads/main' || github.ref }}
+  # A newer push replaces a preview in progress; a live deploy is never cut off halfway
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'release' }}
+
+env:
+  EMSDK_VERSION: "7.0.5"
+  # Commit of the emsdk tag above; the clone is checked against it
+  EMSDK_COMMIT: "5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  # Looks up each plugin's newest release (tags <slug>-v<x.y.z>), whose details go into the pages. Drafts are only
+  # visible with write access, so this job alone gets it, and it runs nothing but the preinstalled GitHub CLI and jq
+  # (no checkout, no third-party code).
+  release-info:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    outputs:
+      releases: ${{ steps.info.outputs.releases }}
+    steps:
+      - id: info
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIVE: ${{ github.ref == 'refs/heads/main' || github.event_name == 'release' }}
+        run: |
+          # The live site uses published releases only. Previews include drafts, so a draft can be checked first.
+          drafts=""
+          [ "$LIVE" = true ] && drafts="--exclude-drafts"
+          tags="$(gh release list --repo "$GITHUB_REPOSITORY" $drafts --limit 200 --json tagName --jq '
+            [ .[].tagName | select(test("^[a-z0-9]+-v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              | { tag: ., slug: capture("^(?<s>[a-z0-9]+)-v").s, v: (capture("-v(?<v>.+)$").v | split(".") | map(tonumber)) } ]
+            | group_by(.slug) | map(max_by(.v).tag) | .[]')"
+          dir="$RUNNER_TEMP/release"
+          mkdir -p "$dir"
+          entries=()
+          for tag in $tags; do
+            echo "release $tag"
+            rm -f "$dir/SHA256SUMS.txt"
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,assets > "$dir/release.json"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir "$dir"
+            # Attested only when every zip in it has a build provenance attestation
+            attested=true
+            for sha in $(awk '{print $1}' "$dir/SHA256SUMS.txt"); do
+              n="$(gh api "repos/$GITHUB_REPOSITORY/attestations/sha256:$sha" --jq '.attestations | length' 2>/dev/null || true)"
+              case "$n" in ''|*[!0-9]*) n=0 ;; esac
+              [ "$n" -gt 0 ] || attested=false
+            done
+            # The release workflow run that built this tag, for the "built by" link
+            run_url="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch "$tag" --status success --limit 1 --json url --jq '.[0].url // empty' 2>/dev/null || true)"
+            case "$run_url" in https://github.com/*) ;; *) run_url="" ;; esac
+            entries+=("$(jq -c -n --slurpfile rel "$dir/release.json" --rawfile sums "$dir/SHA256SUMS.txt" \
+                           --arg run "$run_url" --argjson attested "$attested" \
+                           '{ tag: $rel[0].tagName, assets: $rel[0].assets, sums: $sums, run: $run, attested: $attested }')")
+          done
+          [ ${#entries[@]} -gt 0 ] || { echo "No releases yet"; exit 0; }
+          printf '%s\n' "${entries[@]}" | jq -c -s '{ releases: . }' > "$dir/releases.json"
+          echo "releases=$(base64 -w0 "$dir/releases.json")" >> "$GITHUB_OUTPUT"
+
+  build-check-deploy:
+    needs: release-info
+    # Pull requests skip release-info; the check still runs for them
+    if: ${{ !cancelled() && (needs.release-info.result == 'success' || needs.release-info.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A release event points at the tag; the live site is always built from main.
+          ref: ${{ github.event_name == 'release' && 'main' || '' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Cache Emscripten
+        id: emsdk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}-${{ runner.os }}
+
+      - name: Install Emscripten
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          got="$(git -C "$RUNNER_TEMP/emsdk" rev-parse HEAD)"
+          [ "$got" = "$EMSDK_COMMIT" ] || { echo "emsdk $EMSDK_VERSION is $got, expected $EMSDK_COMMIT"; exit 1; }
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+
+      - name: Build WebAssembly
+        run: |
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION" > /dev/null
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh" > /dev/null
+          bash wasm/build.sh
+
+      - name: Check WebAssembly against the native build
+        run: |
+          cmake -S wasm/equiv -B build-equiv -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-equiv
+          node wasm/equiv/check.mjs build-equiv
+          node wasm/equiv/bypass.mjs
+
+      - name: Check typed values (the same cases as the plugins' ValueEntryTests)
+        run: node shared/Tests/value-text.mjs
+
+      # Only pushes to this repository and published releases deploy; pull requests (including from forks) stop at the check.
+      # wrangler and everything it pulls in come from package-lock.json
+      - name: Install wrangler
+        if: github.event_name != 'pull_request'
+        run: npm ci --no-audit --no-fund
+
+      - name: Fill in the release details
+        if: github.event_name != 'pull_request'
+        env:
+          RELEASES: ${{ needs.release-info.outputs.releases }}
+        run: |
+          if [ -z "$RELEASES" ]; then
+            node tools/fill-release.mjs site
+            exit 0
+          fi
+          printf '%s' "$RELEASES" | base64 -d > "$RUNNER_TEMP/releases.json"
+          node tools/fill-release.mjs site "$RUNNER_TEMP/releases.json"
+
+      - name: Deploy (main)
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' || github.event_name == 'release'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy --message "$GITHUB_SHA"
+
+      - name: Deploy preview (other branches)
+        if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref != 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # Preview names: lowercase letters, digits and dashes, starting with a letter,
+          # and short enough that "<name>-plugins" fits in 63 characters.
+          name="$(printf '%s' "$BRANCH" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^[^a-z]+//; s/-+$//' | cut -c1-50 | sed -E 's/-+$//')"
+          [ -n "$name" ] || name="preview"
+          echo "preview name: $name"
+          npx --no-install wrangler preview --name "$name" --message "$GITHUB_SHA"

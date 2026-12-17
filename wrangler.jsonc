@@ -1,0 +1,18 @@
+// Cloudflare Workers: the demo site is served as static assets only (no Worker code).
+// Deployed by .github/workflows/site.yml; see docs/adr/0001-static-hosting.md.
+{
+  "name": "plugins",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./site"
+  },
+  // https://plugins.infraeqnc.workers.dev
+  "workers_dev": true,
+  // The public address. Turned on when the repository goes public: a custom domain is outside the
+  // Cloudflare Access rule for *.infraeqnc.workers.dev, so attaching it makes the site public at once.
+  // "routes": [{ "pattern": "plugin.infraeqnc.com", "custom_domain": true }],
+  // Per-branch previews (<branch>-plugins.infraeqnc.workers.dev), kept behind Cloudflare Access
+  "preview_urls": true,
+  // Settings for `wrangler preview` (assets and compatibility stay at the top level)
+  "previews": {}
+}

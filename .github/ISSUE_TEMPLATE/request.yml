@@ -1,0 +1,16 @@
+name: 要望
+description: 機能や使い勝手についての提案
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: プラグイン
+      options: [WideChorus, RelativeComp, FineTune, デモ頁, その他]
+  - type: textarea
+    id: what
+    attributes:
+      label: 内容
+      description: 何をしたいときに、何があると助かるか
+    validations:
+      required: true

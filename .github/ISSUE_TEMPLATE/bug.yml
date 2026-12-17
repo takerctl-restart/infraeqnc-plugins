@@ -1,0 +1,25 @@
+name: 不具合の報告
+description: プラグインやデモ頁が思ったとおりに動かない
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: プラグイン
+      options: [WideChorus, RelativeComp, FineTune, デモ頁]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 環境
+      description: DAW とその版、Windows の版（デモ頁ならブラウザとその版）
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 起こし方
+      description: どう操作したら、何が起きたか。思っていた結果も書いてください
+    validations:
+      required: true

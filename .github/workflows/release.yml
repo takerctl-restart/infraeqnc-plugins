@@ -1,0 +1,115 @@
+# On a plugin's version tag (<slug>-v1.2.3, e.g. widechorus-v0.1.0): builds that plugin on Windows, runs its tests,
+# the shared tests and pluginval, and attaches its zip and SHA256SUMS.txt to a draft GitHub Release.
+# Each plugin has its own versions, so a release never makes an unchanged plugin look updated.
+# The author publishes the draft after checking it.
+# While the repository is public, the zip also gets a build provenance attestation (gh attestation verify);
+# GitHub offers attestations for private repositories only on Enterprise Cloud, so they are skipped there.
+name: release
+
+on:
+  push:
+    tags: ["*-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PLUGINVAL_VERSION: "v1.0.4"
+  # sha256 of pluginval.exe from the official pluginval_Windows.zip (v1.0.4)
+  PLUGINVAL_SHA256: "f4ac5c31c5544a434f73e686b816861d92c22ae849d69ad693681cbc9522fcd8"
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the plugin and check its version
+        id: plugin
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^([a-z0-9]+)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "Tag $TAG is not <slug>-v<x.y.z>"; exit 1; }
+          slug="${BASH_REMATCH[1]}"; want="${BASH_REMATCH[2]}"
+          name=""
+          for d in plugins/*/; do
+            d="${d%/}"; n="${d#plugins/}"
+            if [ "$(printf '%s' "$n" | tr 'A-Z' 'a-z')" = "$slug" ]; then name="$n"; fi
+          done
+          [ -n "$name" ] || { echo "No plugin folder for $slug"; exit 1; }
+          have="$(sed -nE 's/^project *\([A-Za-z0-9_]+ +VERSION +([0-9.]+).*/\1/p' "plugins/$name/CMakeLists.txt")"
+          echo "$name: CMake $have, tag $want"
+          [ "$have" = "$want" ] || { echo "Tag $TAG does not match $name's version $have"; exit 1; }
+          { echo "name=$name"; echo "version=$want"; echo "zip=$name-$want.zip"; } >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          NAME: ${{ steps.plugin.outputs.name }}
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --parallel --target "${NAME}_VST3" ValueEntryTests
+          # The plugin's own tests (FineTuneTests, FineTuneStateTests, ...)
+          for t in $(ctest --test-dir build -C Release -N | sed -nE "s/.*Test +#[0-9]+: (${NAME}[A-Za-z]*).*/\1/p"); do
+            cmake --build build --config Release --parallel --target "$t"
+          done
+
+      - name: Tests
+        env:
+          NAME: ${{ steps.plugin.outputs.name }}
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(${NAME}[A-Za-z]*|ValueEntryTests)$"
+
+      - name: pluginval
+        env:
+          NAME: ${{ steps.plugin.outputs.name }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pluginval.zip" "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_VERSION/pluginval_Windows.zip"
+          pwsh -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/pluginval.zip" -DestinationPath "$env:RUNNER_TEMP/pluginval" -Force'
+          echo "$PLUGINVAL_SHA256  $RUNNER_TEMP/pluginval/pluginval.exe" | sha256sum -c -
+          b="build/plugins/$NAME/${NAME}_artefacts/Release/VST3/$NAME.vst3"
+          [ -d "$b" ] || { echo "No bundle at $b"; exit 1; }
+          "$RUNNER_TEMP/pluginval/pluginval.exe" --strictness-level 10 --validate-in-process --validate "$b"
+
+      - name: Checksums
+        env:
+          ZIP: ${{ steps.plugin.outputs.zip }}
+        run: |
+          cd build/dist
+          [ -f "$ZIP" ] || { echo "No $ZIP"; ls; exit 1; }
+          sha256sum "$ZIP" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: build/dist/${{ steps.plugin.outputs.zip }}
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          NAME: ${{ steps.plugin.outputs.name }}
+          VERSION: ${{ steps.plugin.outputs.version }}
+          ZIP: ${{ steps.plugin.outputs.zip }}
+        run: |
+          cd build/dist
+          sha="$(cut -d' ' -f1 SHA256SUMS.txt)"
+          printf '%s\n' "$NAME $VERSION (VST3, Windows 64 bit)" "" "SHA-256 ($ZIP): \`$sha\`" "" \
+            "Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > notes.md
+          gh release create "$TAG" "$ZIP" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "$NAME $VERSION" --notes-file notes.md

@@ -1,0 +1,7 @@
+Third-party notices
+
+This plugin is built with JUCE 8 (https://juce.com), used under the GNU Affero
+General Public License v3 (COPYING.txt). The parts of JUCE compiled into it, and
+the VST 3 SDK, come with the licences below.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.

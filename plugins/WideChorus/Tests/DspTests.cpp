@@ -1,0 +1,252 @@
+// Numerical checks for the WideChorus DSP core.
+#include "WideChorusDSP.h"
+
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace
+{
+int failures = 0;
+
+void check (bool ok, const std::string& what)
+{
+    std::printf ("[%s] %s\n", ok ? "PASS" : "FAIL", what.c_str());
+    if (! ok) ++failures;
+}
+
+struct Stereo { std::vector<float> l, r; int latency = 0; };
+
+Stereo run (const wc::Params& p, const std::vector<float>& in, double fs)
+{
+    wc::Engine e;
+    e.prepare (fs);
+    Stereo out { std::vector<float> (in.size()), std::vector<float> (in.size()), e.getLatency() };
+    const int block = 480;
+    for (size_t start = 0; start < in.size(); start += block)
+    {
+        const int n = (int) std::min<size_t> (block, in.size() - start);
+        e.setParams (p);
+        e.process (in.data() + start, out.l.data() + start, out.r.data() + start, n);
+    }
+    return out;
+}
+
+Stereo runStereo (const wc::Params& p, const std::vector<float>& inL, const std::vector<float>& inR, double fs)
+{
+    wc::Engine e;
+    e.prepare (fs);
+    Stereo out { std::vector<float> (inL.size()), std::vector<float> (inL.size()), e.getLatency() };
+    const int block = 480;
+    for (size_t start = 0; start < inL.size(); start += block)
+    {
+        const int n = (int) std::min<size_t> (block, inL.size() - start);
+        e.setParams (p);
+        e.process (inL.data() + start, inR.data() + start, out.l.data() + start, out.r.data() + start, n);
+    }
+    return out;
+}
+
+std::vector<float> noise (size_t n, unsigned seed = 1)
+{
+    std::mt19937 rng (seed);
+    std::uniform_real_distribution<float> d (-0.5f, 0.5f);
+    std::vector<float> v (n);
+    for (auto& x : v) x = d (rng);
+    return v;
+}
+
+// Band-limited sawtooth (vocal/guitar-like harmonic series)
+std::vector<float> saw (size_t n, double f0, double fs)
+{
+    std::vector<float> v (n, 0.0f);
+    const int harmonics = (int) (16000.0 / f0);
+    for (int k = 1; k <= harmonics; ++k)
+        for (size_t i = 0; i < n; ++i)
+            v[i] += (float) (0.3 * std::sin (2.0 * wc::kPi * f0 * k * (double) i / fs) / k);
+    return v;
+}
+
+double balanceDb (const Stereo& s, size_t skip)
+{
+    double ll = 1e-20, rr = 1e-20;
+    for (size_t i = skip; i < s.l.size(); ++i) { ll += (double) s.l[i] * s.l[i]; rr += (double) s.r[i] * s.r[i]; }
+    return 10.0 * std::log10 (ll / rr);
+}
+
+double correlation (const Stereo& s, size_t skip)
+{
+    double ll = 1e-20, rr = 1e-20, lr = 0;
+    for (size_t i = skip; i < s.l.size(); ++i)
+    {
+        ll += (double) s.l[i] * s.l[i]; rr += (double) s.r[i] * s.r[i]; lr += (double) s.l[i] * s.r[i];
+    }
+    return lr / std::sqrt (ll * rr);
+}
+
+// max |(L+R)/2 - x(t - latency)|
+double monoError (const Stereo& s, const std::vector<float>& in)
+{
+    double m = 0;
+    for (size_t i = (size_t) s.latency; i < in.size(); ++i)
+        m = std::max (m, (double) std::abs (0.5f * (s.l[i] + s.r[i]) - in[i - (size_t) s.latency]));
+    return m;
+}
+
+bool finite (const Stereo& s)
+{
+    for (size_t i = 0; i < s.l.size(); ++i)
+        if (! std::isfinite (s.l[i]) || ! std::isfinite (s.r[i]) || std::abs (s.l[i]) > 10.0f) return false;
+    return true;
+}
+} // namespace
+
+int main()
+{
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf ("\n######## sample rate %.0f Hz ########\n", fs);
+        const size_t n = (size_t) (2.0 * fs);
+        const size_t skip = (size_t) (0.2 * fs);
+        const auto white = noise (n);
+
+        std::puts ("== 1. Mono sum restores the original (chorus off) ==");
+        for (float width : { 0.3f, 0.6f, 1.0f })
+            for (float monoBelow : { 20.0f, 250.0f, 3000.0f })
+            {
+                wc::Params p; p.width = width; p.monoBelowHz = monoBelow;
+                const auto out = run (p, white, fs);
+                char buf[200];
+                std::snprintf (buf, sizeof buf, "width=%3.0f%% monoBelow=%4.0f  latency=%d smp  max err=%.2e",
+                               width * 100, monoBelow, out.latency, monoError (out, white));
+                check (monoError (out, white) < 1e-5 && finite (out), buf);
+            }
+
+        std::puts ("== 2. Everything off = transparent (delayed by latency only) ==");
+        {
+            wc::Params p; p.wideOn = false; p.chorusOn = false;
+            const auto out = run (p, white, fs);
+            double err = 0;
+            for (size_t i = (size_t) out.latency; i < n; ++i)
+            {
+                const float x = white[i - (size_t) out.latency];
+                err = std::max ({ err, (double) std::abs (out.l[i] - x), (double) std::abs (out.r[i] - x) });
+            }
+            check (err < 1e-6, "L == R == input, max err " + std::to_string (err));
+        }
+
+        std::puts ("== 3. Attack: L is the exact time mirror of R (no channel leads) ==");
+        {
+            const size_t c = 1000;
+            std::vector<float> click ((size_t) (0.2 * fs), 0.0f);
+            click[c] = 1.0f;
+            wc::Params p; p.width = 1.0f; p.monoBelowHz = 100.0f;
+            const auto out = run (p, click, fs);
+            const size_t centre = c + (size_t) out.latency;
+            double diff = 0;
+            for (size_t k = 1; k <= (size_t) out.latency; ++k)
+                diff = std::max (diff, (double) std::abs (out.l[centre + k] - out.r[centre - k]));
+            const bool peakEqual = std::abs (out.l[centre] - out.r[centre]) < 1e-6;
+            check (diff < 1e-6 && peakEqual, "max |L(t0+k) - R(t0-k)| = " + std::to_string (diff));
+        }
+
+        std::puts ("== 4. L/R balance on white noise (|dB| < 0.1) ==");
+        for (float width : { 0.6f, 1.0f })
+        {
+            wc::Params p; p.width = width;
+            const auto out = run (p, white, fs);
+            const double b = balanceDb (out, skip);
+            char buf[160];
+            std::snprintf (buf, sizeof buf, "width=%3.0f%%  balance=%+.3f dB  corr=%+.2f", width * 100, b, correlation (out, skip));
+            check (std::abs (b) < 0.1, buf);
+        }
+
+        std::puts ("== 5. L/R balance on every semitone E2..A5, harmonic tones (|dB| < 0.5) ==");
+        for (float width : { 0.6f, 1.0f })
+            for (float monoBelow : { 250.0f, 1000.0f })
+            {
+                double worst = 0, worstF = 0;
+                for (double f0 = 82.41; f0 < 900.0; f0 *= 1.059463)
+                {
+                    wc::Params p; p.width = width; p.monoBelowHz = monoBelow;
+                    const auto out = run (p, saw ((size_t) (0.4 * fs), f0, fs), fs);
+                    const double b = balanceDb (out, (size_t) (0.1 * fs));
+                    if (std::abs (b) > std::abs (worst)) { worst = b; worstF = f0; }
+                }
+                char buf[160];
+                std::snprintf (buf, sizeof buf, "width=%3.0f%% monoBelow=%4.0f  worst note: %+.3f dB at %.0f Hz",
+                               width * 100, monoBelow, worst, worstF);
+                check (std::abs (worst) < 0.5, buf);
+            }
+
+        std::puts ("== 6. Chorus: balance ==");
+        for (float mix : { 0.5f, 1.0f })
+            for (float depth : { 0.3f, 1.0f })
+            {
+                wc::Params p; p.wideOn = false; p.chorusOn = true; p.mix = mix; p.depth = depth; p.rateHz = 0.5f;
+                const auto out = run (p, white, fs);
+                const double b = balanceDb (out, skip);
+                char buf[160];
+                std::snprintf (buf, sizeof buf, "mix=%3.0f%% depth=%3.0f%%  balance=%+.2f dB  corr=%+.2f",
+                               mix * 100, depth * 100, b, correlation (out, skip));
+                check (std::abs (b) < 0.5 && finite (out), buf);
+            }
+
+        std::puts ("== 7. Chorus + Wide together, extreme settings stay finite and balanced ==");
+        {
+            wc::Params p; p.chorusOn = true; p.mix = 1.0f; p.depth = 1.0f; p.rateHz = 5.0f; p.delayMs = 5.0f;
+            p.width = 1.0f; p.monoBelowHz = 20.0f; p.sideToneHz = 20000.0f;
+            const auto out = run (p, white, fs);
+            check (finite (out) && std::abs (balanceDb (out, skip)) < 0.5,
+                   "no NaN / blow-up, balance " + std::to_string (balanceDb (out, skip)) + " dB");
+        }
+        {
+            wc::Params p; p.monoBelowHz = 3000.0f; p.sideToneHz = 1000.0f; // empty band
+            const auto out = run (p, white, fs);
+            check (finite (out) && monoError (out, white) < 1e-5, "Mono Below above Side Tone -> no side, no error");
+        }
+
+        std::puts ("== 9. A stereo source keeps its own L/R difference ==");
+        {
+            // Partly correlated stereo noise, louder on the left
+            const auto a = noise (n, 11), b = noise (n, 12);
+            std::vector<float> inL (n), inR (n), centre (n);
+            for (size_t i = 0; i < n; ++i)
+            {
+                inL[i] = 0.8f * a[i] + 0.3f * b[i];
+                inR[i] = 0.2f * a[i] + 0.5f * b[i];
+                centre[i] = 0.5f * (inL[i] + inR[i]);
+            }
+            const size_t K = (size_t) runStereo (wc::Params {}, inL, inR, fs).latency;
+
+            {
+                wc::Params p; p.width = 0.0f; p.chorusOn = false;
+                const auto out = runStereo (p, inL, inR, fs);
+                double err = 0;
+                for (size_t i = K; i < n; ++i)
+                    err = std::max ({ err, (double) std::abs (out.l[i] - inL[i - K]), (double) std::abs (out.r[i] - inR[i - K]) });
+                check (err < 1e-6, "Width 0, chorus off: output == input (delayed), max err " + std::to_string (err));
+            }
+            for (bool chorus : { false, true })
+            {
+                // Stereo result == result for the centre alone, plus the source's own (L-R)/2 delayed by K
+                wc::Params p; p.width = 1.0f; p.chorusOn = chorus; p.mix = 0.7f; p.depth = 0.8f;
+                const auto st = runStereo (p, inL, inR, fs);
+                const auto mo = run (p, centre, fs);
+                double err = 0;
+                for (size_t i = K; i < n; ++i)
+                {
+                    const float si = 0.5f * (inL[i - K] - inR[i - K]);
+                    err = std::max ({ err, (double) std::abs (st.l[i] - (mo.l[i] + si)), (double) std::abs (st.r[i] - (mo.r[i] - si)) });
+                }
+                check (err < 1e-5 && (chorus || monoError (st, centre) < 1e-5) && finite (st),
+                       std::string ("Width 100%, chorus ") + (chorus ? "on" : "off") + ": widening added on top of the source image, max err " + std::to_string (err));
+            }
+        }
+    }
+
+    std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
+    return failures == 0 ? 0 : 1;
+}

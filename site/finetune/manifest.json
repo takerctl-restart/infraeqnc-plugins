@@ -1,0 +1,11 @@
+{
+  "name": "FineTune",
+  "wasm": "finetune.wasm",
+  "ui": "../assets/ui-finetune.js",
+  "params": [
+    { "id": "ref",      "name": "A4",       "min": 400,  "max": 480, "default": 440, "unit": "hzRef" },
+    { "id": "division", "name": "Division", "type": "int", "min": 1, "max": 96, "default": 12, "unit": "count" },
+    { "id": "steps",    "name": "Steps",    "type": "int", "min": -192, "max": 192, "default": 0, "unit": "steps" },
+    { "id": "fine",     "name": "Fine",     "min": -100, "max": 100, "default": 0, "unit": "cents" }
+  ]
+}

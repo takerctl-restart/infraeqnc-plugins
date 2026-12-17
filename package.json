@@ -1,0 +1,8 @@
+{
+  "name": "infraeqnc-plugins-site",
+  "private": true,
+  "description": "Tools for deploying the demo site (see .github/workflows/site.yml)",
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

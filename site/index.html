@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infræqnc — VST3 プラグイン</title>
+<meta name="description" content="infræqnc の VST3 プラグイン。ブラウザで自分の音源を使って試してからダウンロードできます。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="band band-head">
+  <div class="wrap head">
+    <div>
+      <a class="brand" href="./">infræqnc</a>
+      <p class="tagline">ブラウザで自分の音源を使って試してからダウンロードできます</p>
+    </div>
+    <nav class="head-nav">
+      <a href="#install">導入</a>
+      <a href="https://github.com/takerctl-restart/infraeqnc-plugins">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="band band-main">
+  <div class="wrap cards">
+    <article class="card" id="widechorus">
+      <a class="shot" href="widechorus/" tabindex="-1" aria-hidden="true">
+        <img src="assets/shots/widechorus.png" width="1520" height="896" alt="">
+      </a>
+      <div class="card-body">
+        <div class="card-title">
+          <h2><a href="widechorus/">WideChorus</a></h2>
+          <span class="kind">ワイドナー・コーラス</span>
+        </div>
+        <p>音を左右どちらにも寄せずに広げます。</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="widechorus/">試す</a>
+          <a class="btn btn-secondary" href="{{dl:widechorus}}/WideChorus-{{version:widechorus}}.zip">ダウンロード<!--release:widechorus--><small>v{{version:widechorus}}</small><!--/release:widechorus--></a>
+        </div>
+      </div>
+    </article>
+    <article class="card" id="relativecomp">
+      <a class="shot" href="relativecomp/" tabindex="-1" aria-hidden="true">
+        <img src="assets/shots/relativecomp.png" width="2080" height="1476" alt="" loading="lazy">
+      </a>
+      <div class="card-body">
+        <div class="card-title">
+          <h2><a href="relativecomp/">RelativeComp</a></h2>
+          <span class="kind">コンプレッサー</span>
+        </div>
+        <p>別のトラックとの音量差に合わせて帯域ごとに押さえたり持ち上げたりします。</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="relativecomp/">試す</a>
+          <a class="btn btn-secondary" href="{{dl:relativecomp}}/RelativeComp-{{version:relativecomp}}.zip">ダウンロード<!--release:relativecomp--><small>v{{version:relativecomp}}</small><!--/release:relativecomp--></a>
+        </div>
+      </div>
+    </article>
+    <article class="card" id="finetune">
+      <a class="shot" href="finetune/" tabindex="-1" aria-hidden="true">
+        <img src="assets/shots/finetune.png" width="1200" height="768" alt="" loading="lazy">
+      </a>
+      <div class="card-body">
+        <div class="card-title">
+          <h2><a href="finetune/">FineTune</a></h2>
+          <span class="kind">ピッチシフター</span>
+        </div>
+        <p>基準ピッチと平均律の段とセントで音程を変えます。長さとタイミングは変わりません。</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="finetune/">試す</a>
+          <a class="btn btn-secondary" href="{{dl:finetune}}/FineTune-{{version:finetune}}.zip">ダウンロード<!--release:finetune--><small>v{{version:finetune}}</small><!--/release:finetune--></a>
+        </div>
+      </div>
+    </article>
+  </div>
+</main>
+
+<section class="band band-sub" id="install">
+  <div class="wrap install">
+    <h2>導入</h2>
+    <p class="install-meta">VST3 · Windows 64 bit</p>
+    <ol>
+      <li>zip を展開して、中の <code>〈名前〉.vst3</code> フォルダーを <code>C:\Program Files\Common Files\VST3</code> へ入れてください。管理者の許可を求められることがあります。</li>
+      <li>DAW でプラグインを再スキャンしてください。</li>
+    </ol>
+  </div>
+</section>
+
+<footer class="band band-foot">
+  <div class="wrap site-foot">
+    <p>infræqnc は infra・frequency・infrequency を合わせた名前です。</p>
+    <p><a href="https://github.com/takerctl-restart/infraeqnc-plugins">ソースコード</a> · <a href="https://github.com/takerctl-restart/infraeqnc-plugins/issues/new/choose">不具合の報告・要望</a></p>
+    <p>配布しているプラグインは <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPLv3</a> です。JUCE を AGPLv3 のもとで使っているためです。プラグインのために書いたソースコードは <a href="https://github.com/takerctl-restart/infraeqnc-plugins/blob/main/LICENSE">MIT License</a> でも使えます。</p>
+    <p>VST は Steinberg Media Technologies GmbH の登録商標です。</p>
+  </div>
+</footer>
+</body>
+</html>
