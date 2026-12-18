@@ -56,7 +56,9 @@ private:
     RoomView roomView;
     std::vector<std::unique_ptr<Knob>> knobs;
     juce::Rectangle<int> header;
-    juce::Rectangle<int> sectionTitles[3];
+    juce::Rectangle<int> sectionTitles[4];
+    juce::ToggleButton dopplerButton { "Doppler" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dopplerAtt;
     int rightX = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpacePanEditor)

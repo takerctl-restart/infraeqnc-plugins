@@ -17,9 +17,11 @@ inline constexpr const char* direct = "direct";
 inline constexpr const char* early = "early";
 inline constexpr const char* late = "late";
 inline constexpr const char* mix = "mix";
+inline constexpr const char* doppler = "doppler";
+inline constexpr const char* dopplerAmount = "dopplerAmount";
 } // namespace ParamId
 
-class SpacePanProcessor : public juce::AudioProcessor
+class SpacePanProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     SpacePanProcessor();
@@ -58,8 +60,11 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     float value(const char* id) const { return state.getRawParameterValue(id)->load(); }
+    space::Params readParams() const;
+    void handleAsyncUpdate() override { setLatencySamples(pendingLatency.load()); }
 
     space::SpatialEngine engine;
+    std::atomic<int> pendingLatency { 0 };   // Doppler on/off changes the latency; reported from the message thread
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpacePanProcessor)
 };

@@ -30,10 +30,18 @@ export function mount(api) {
 
   const body = el.querySelector('.sp-sections');
   for (const def of manifest.layout.sections) {
-    const sec = document.createElement('section');
-    sec.className = 'section';
-    sec.innerHTML = `<h3 class="sec-title">${def.label}</h3><div class="knobs cols-5"></div>`;
-    def.knobs.forEach((id) => sec.querySelector('.knobs').append(makeKnob(id)));
+    let sec;
+    if (def.toggle) {
+      // A section with a switch for its title (Doppler), as in the VST3 editor
+      sec = api.makeSection(def);
+      sec.querySelector('.knobs').classList.add('cols-5');
+      sec.sync();
+    } else {
+      sec = document.createElement('section');
+      sec.className = 'section';
+      sec.innerHTML = `<h3 class="sec-title">${def.label}</h3><div class="knobs cols-5"></div>`;
+      def.knobs.forEach((id) => sec.querySelector('.knobs').append(makeKnob(id)));
+    }
     body.append(sec);
   }
   const knobFor = (id) => [...el.querySelectorAll('.knob')].find((k) => k.querySelector('.knob-label').textContent === params[indexOf[id]].name);

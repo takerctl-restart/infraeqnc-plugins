@@ -123,6 +123,22 @@
       "default": 0.5,
       "unit": "pct",
       "tip": "元の音と処理した音の割合です。50 % で両方とも元の大きさになります"
+    },
+    {
+      "id": "doppler",
+      "name": "Doppler",
+      "type": "bool",
+      "default": 0,
+      "tip": "音源を動かしている間だけ、近づくと高く、離れると低くします。止まった音は距離にかかわらず拍どおりに鳴ります。オンの間は音が約 59 ms 遅れますが、DAW が補正します"
+    },
+    {
+      "id": "dopplerAmount",
+      "name": "Amount",
+      "min": 0,
+      "max": 2,
+      "default": 1,
+      "unit": "pct",
+      "tip": "動かしたときの音程の変わり方です。100 % で実際の音の速さどおり、200 % で倍に変わります"
     }
   ],
   "layout": {
@@ -153,6 +169,13 @@
           "early",
           "late",
           "mix"
+        ]
+      },
+      {
+        "label": "Doppler",
+        "toggle": "doppler",
+        "knobs": [
+          "dopplerAmount"
         ]
       }
     ]

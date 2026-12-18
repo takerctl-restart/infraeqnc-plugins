@@ -21,7 +21,8 @@ constexpr int kMaxBlock = 1024;
 constexpr float kItdBandFullHz = 4000.0f; // same as SpacePanProcessor
 
 space::SpatialEngine engine;
-float values[13] = { 0.0f, 1.5f, 0.5f, 0.6f, kItdBandFullHz, 10.0f, 0.35f, 1.0f, -3.0f, 0.0f, -9.0f, -9.0f, 0.5f };
+constexpr int kNumParams = 15;
+float values[kNumParams] = { 0.0f, 1.5f, 0.5f, 0.6f, kItdBandFullHz, 10.0f, 0.35f, 1.0f, -3.0f, 0.0f, -9.0f, -9.0f, 0.5f, 0.0f, 1.0f };
 float buf[4][kMaxBlock];
 
 // Same mapping as SpacePanProcessor::processBlock
@@ -43,6 +44,8 @@ space::Params params()
     p.earlyDb = values[10];
     p.lateDb = values[11];
     p.mix = values[12];
+    p.doppler = values[13] > 0.5f;
+    p.dopplerAmount = values[14];
     for (double* db : { &p.directDb, &p.earlyDb, &p.lateDb })
         if (*db <= -47.95)
             *db = -200.0;
@@ -65,7 +68,7 @@ PLUG_EXPORT ("plug_latency") int plug_latency() { return engine.latencySamples()
 // Order must match spacepan/manifest.json
 PLUG_EXPORT ("plug_set") void plug_set (int index, float v)
 {
-    if (index >= 0 && index < 13)
+    if (index >= 0 && index < kNumParams)
         values[index] = v;
 }
 

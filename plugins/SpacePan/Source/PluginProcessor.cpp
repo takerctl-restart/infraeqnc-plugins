@@ -8,6 +8,11 @@ SpacePanProcessor::SpacePanProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this, nullptr, "SpacePan", createLayout())
 {
+    // Hosts may ask for the latency before prepareToPlay; report the value at 48 kHz until then
+    engine.prepare(48000.0);
+    engine.setParams(readParams());
+    pendingLatency.store(engine.latencySamples());
+    setLatencySamples(engine.latencySamples());
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLayout()
@@ -58,6 +63,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLay
                                        NormalisableRange<float>(-48.0f, 6.0f, 0.1f), (float) lv.defaultDb, unit("dB", 1)));
     layout.add(std::make_unique<P>(ParameterID { ParamId::mix, 1 }, "Dry/Wet",
                                    NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f, percent()));
+    layout.add(std::make_unique<AudioParameterBool>(ParameterID { ParamId::doppler, 1 }, "Doppler", false));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::dopplerAmount, 1 }, "Doppler Amount",
+                                   NormalisableRange<float>(0.0f, (float) space::kDopplerMaxAmount, 0.01f), 1.0f, percent()));
     return layout;
 }
 
@@ -68,16 +76,8 @@ bool SpacePanProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
         && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
 }
 
-void SpacePanProcessor::prepareToPlay(double sampleRate, int)
+space::Params SpacePanProcessor::readParams() const
 {
-    engine.prepare(sampleRate);
-    setLatencySamples(engine.latencySamples());
-}
-
-void SpacePanProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
-{
-    juce::ScopedNoDenormals noDenormals;
-
     space::Params p;
     p.azimuthDeg = value(ParamId::azimuth);
     p.distance = value(ParamId::distance);
@@ -95,11 +95,33 @@ void SpacePanProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     p.itdFullBand = isItdFull(itd);
     if (!p.itdFullBand)
         p.itdCrossoverHz = itd;
+    p.doppler = value(ParamId::doppler) > 0.5f;
+    p.dopplerAmount = value(ParamId::dopplerAmount);
     // The bottom of the level range mutes the layer.
     for (double* db : { &p.directDb, &p.earlyDb, &p.lateDb })
         if (*db <= -47.95)
             *db = -200.0;
-    engine.setParams(p);
+    return p;
+}
+
+void SpacePanProcessor::prepareToPlay(double sampleRate, int)
+{
+    engine.prepare(sampleRate);
+    engine.setParams(readParams());
+    pendingLatency.store(engine.latencySamples());
+    setLatencySamples(engine.latencySamples());
+}
+
+void SpacePanProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    engine.setParams(readParams());
+    if (engine.latencySamples() != pendingLatency.load())
+    {
+        pendingLatency.store(engine.latencySamples());
+        triggerAsyncUpdate();
+    }
 
     const bool monoIn = getTotalNumInputChannels() < 2;
     const float* inL = buffer.getReadPointer(0);

@@ -51,7 +51,6 @@ int main (int argc, char** argv)
         return 2;
     }
 
-    out[0] = (float) plug_latency();
     for (int pos = 0; pos < frames; pos += block)
     {
         const int n = std::min (block, frames - pos);
@@ -66,6 +65,8 @@ int main (int argc, char** argv)
         std::copy_n (plug_buffer (2), n, out.data() + 1 + pos);
         std::copy_n (plug_buffer (3), n, out.data() + 1 + frames + pos);
     }
+    // After processing, as check.mjs reads the WebAssembly side: the settings reach the engine in plug_process
+    out[0] = (float) plug_latency();
 
     std::ofstream outFile (argv[3], std::ios::binary);
     outFile.write (reinterpret_cast<const char*> (out.data()), (std::streamsize) (out.size() * sizeof (float)));

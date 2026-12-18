@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <cstring>
 
 namespace {
 
@@ -7,8 +8,10 @@ inline juce::String U(const char* s) { return juce::String(juce::CharPointer_UTF
 struct KnobSpec { const char* id; const char* tip; };
 
 // Three sections, each a row of knobs: source position, room, levels
-const char* kSectionNames[3] = { "Source", "Room", "Levels" };
-const std::vector<KnobSpec> kSections[3] = {
+constexpr int kNumSections = 4;
+// The last section's title is the Doppler switch itself
+const char* kSectionNames[kNumSections] = { "Source", "Room", "Levels", "" };
+const std::vector<KnobSpec> kSections[kNumSections] = {
     { { ParamId::azimuth,  u8"音源の左右の向きです。-90° が真左、+90° が真右です。部屋の図の中で音源をドラッグしても動かせます" },
       { ParamId::distance, u8"聴き手から音源までの距離です。近いほど左右の耳の音量差が大きくなります" },
       { ParamId::width,    u8"ステレオの入力を二つの音源として左右に離す量です。100 % で左右に 45° ずつ離れます。モノラルの入力には効きません" },
@@ -22,6 +25,7 @@ const std::vector<KnobSpec> kSections[3] = {
       { ParamId::early,  u8"壁で 1 回か 2 回はね返った音の音量です。-48 dB で消えます" },
       { ParamId::late,   u8"後から続く残響の音量です。-48 dB で消えます" },
       { ParamId::mix,    u8"元の音と処理した音の割合です。50 % で両方とも元の大きさになります" } },
+    { { ParamId::dopplerAmount, u8"動かしたときの音程の変わり方です。100 % で実際の音の速さどおり、200 % で倍に変わります" } },
 };
 
 const char* kRoomTip = u8"部屋を上から見た図です。音源をドラッグすると向きと距離が変わります。ダブルクリックで初期の位置に戻ります。右クリックで向きを数値で打ち込めます";
@@ -182,13 +186,25 @@ SpacePanEditor::SpacePanEditor(SpacePanProcessor& p) : AudioProcessorEditor(&p),
             k->slider.setDoubleClickReturnValue(true, prm->convertFrom0to1(prm->getDefaultValue()));
             k->slider.param = prm;
             k->slider.setTooltip(U(spec.tip) + U(u8"。右クリックで数値を打ち込めます"));
-            k->label.setText(prm->getName(32), juce::dontSendNotification);
+            k->label.setText(std::strcmp(spec.id, ParamId::dopplerAmount) == 0 ? juce::String("Amount") : prm->getName(32),
+                             juce::dontSendNotification);
             k->label.setFont(juce::FontOptions(13.0f));
             k->label.setJustificationType(juce::Justification::centred);
             addAndMakeVisible(k->label);
             knobs.push_back(std::move(k));
         }
-    setSize(pad + leftW + gap + 5 * knobW + pad, 40 + 3 * sectionH + 2 * 24 + pad);
+    dopplerButton.setTooltip(U(u8"音源を動かしている間だけ、近づくと高く、離れると低くします。止まった音は距離にかかわらず拍どおりに鳴ります。"
+                               u8"オンの間は音が約 59 ms 遅れますが、DAW が補正します"));
+    addAndMakeVisible(dopplerButton);
+    dopplerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.state, ParamId::doppler, dopplerButton);
+    // Amount stays usable while Doppler is off (it can be set first), but reads as inactive
+    dopplerButton.onStateChange = [this] {
+        const float a = dopplerButton.getToggleState() ? 1.0f : 0.45f;
+        knobs.back()->slider.setAlpha(a);
+        knobs.back()->label.setAlpha(a);
+    };
+    dopplerButton.onStateChange();
+    setSize(pad + leftW + gap + 5 * knobW + pad, 40 + kNumSections * sectionH + (kNumSections - 1) * 24 + pad);
 }
 
 SpacePanEditor::~SpacePanEditor() { setLookAndFeel(nullptr); }
@@ -198,7 +214,7 @@ void SpacePanEditor::paint(juce::Graphics& g)
     g.fillAll(ix::colour::face);
     ix::drawHeader(g, header, "SpacePan");
     g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
-    for (int s = 0; s < 3; ++s)
+    for (int s = 0; s < kNumSections; ++s)
     {
         g.setColour(ix::colour::dim);
         g.drawText(kSectionNames[s], sectionTitles[s], juce::Justification::centredLeft);
@@ -221,12 +237,14 @@ void SpacePanEditor::resized()
     rightX = area.getX();
 
     size_t idx = 0;
-    for (int s = 0; s < 3; ++s)
+    for (int s = 0; s < kNumSections; ++s)
     {
         if (s > 0)
             area.removeFromTop(24);
         auto row = area.removeFromTop(sectionH);
         sectionTitles[s] = row.removeFromTop(titleH);
+        if (s == kNumSections - 1)
+            dopplerButton.setBounds(sectionTitles[s].withWidth(110).withSizeKeepingCentre(110, 24));
         for (size_t c = 0; c < kSections[s].size(); ++c, ++idx)
         {
             auto cell = row.removeFromLeft(knobW);
