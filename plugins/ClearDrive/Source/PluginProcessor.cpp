@@ -8,6 +8,9 @@ ClearDriveProcessor::ClearDriveProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this, nullptr, "ClearDrive", createLayout())
 {
+    // Hosts may ask for the latency before prepareToPlay; report the value at 48 kHz until then
+    engine.prepare(48000.0);
+    setLatencySamples(engine.latencySamples());
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ClearDriveProcessor::createLayout()

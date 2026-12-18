@@ -45,9 +45,9 @@ target_link_libraries(SpacePan
         juce::juce_recommended_warning_flags)
 
 # DSP tests. With --render <folder> they also write listening examples as WAV files
-add_executable(SpatialTests Tests/SpatialTests.cpp)
-target_link_libraries(SpatialTests PRIVATE space_dsp)
-add_test(NAME SpatialTests COMMAND SpatialTests)
+add_executable(SpacePanTests Tests/DspTests.cpp)
+target_link_libraries(SpacePanTests PRIVATE space_dsp)
+add_test(NAME SpacePanTests COMMAND SpacePanTests)
 
 # Offscreen screenshot tool for checking the editor layout (not built by default)
 juce_add_console_app(SpacePanShot PRODUCT_NAME "SpacePanShot")

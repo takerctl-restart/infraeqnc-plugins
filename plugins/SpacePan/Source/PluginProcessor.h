@@ -27,6 +27,7 @@ public:
     SpacePanProcessor();
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void reset() override { engine.reset(); }
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;

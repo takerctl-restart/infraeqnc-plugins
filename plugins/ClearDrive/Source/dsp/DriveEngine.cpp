@@ -255,27 +255,29 @@ void DriveEngine::processBlock(const float* inL, const float* inR, float* outL, 
         double x = inR ? 0.5 * ((double) inL[i] + (double) inR[i]) : (double) inL[i];
         x = tight.process(x);
 
-        // Gate on the clean input, before any gain.
-        if (gateOn)
+        // Gate on the clean input, before any gain. Turned off, it opens at its own pace instead of jumping.
+        const double ax = std::abs(x);
+        gateEnv = ax > gateEnv ? ax : ax + rel * (gateEnv - ax);
+        if (! gateOn)
         {
-            const double ax = std::abs(x);
-            gateEnv = ax > gateEnv ? ax : ax + rel * (gateEnv - ax);
-            if (gateEnv > thr)
-            {
-                gateOpen = true;
-                gateHold = holdSamples;
-            }
-            else if (gateEnv < thr * kGateHysteresis)
-            {
-                if (gateHold > 0)
-                    --gateHold;
-                else
-                    gateOpen = false;
-            }
-            const double goalGain = gateOpen ? 1.0 : 0.0;
-            gateGain = goalGain + (gateOpen ? openC : closeC) * (gateGain - goalGain);
-            x *= gateGain;
+            gateOpen = true;
+            gateHold = 0;
         }
+        else if (gateEnv > thr)
+        {
+            gateOpen = true;
+            gateHold = holdSamples;
+        }
+        else if (gateEnv < thr * kGateHysteresis)
+        {
+            if (gateHold > 0)
+                --gateHold;
+            else
+                gateOpen = false;
+        }
+        const double goalGain = gateOpen ? 1.0 : 0.0;
+        gateGain = goalGain + (gateOpen ? openC : closeC) * (gateGain - goalGain);
+        x *= gateGain;
 
         x = preLead.process(preEmphasis.process(x));
         os.upsample(x, up);
