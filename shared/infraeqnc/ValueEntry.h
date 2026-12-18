@@ -17,7 +17,7 @@ namespace ix
 //   switches: on / off / true / false / 1 / 0
 //   "off" on a number parameter means its default (the pass filters' Off)
 //   "full" on a number parameter means its maximum (SpacePan's ITD Band Full)
-// site/assets/demo.js valueFromText follows the same rules; change both together.
+// site/assets/value-text.js valueFromText follows the same rules; change both together.
 inline std::optional<float> valueFromText (juce::RangedAudioParameter& p, const juce::String& typed)
 {
     const auto t = typed.trim().replace (juce::String::fromUTF8 ("\xe2\x88\x92"), "-");

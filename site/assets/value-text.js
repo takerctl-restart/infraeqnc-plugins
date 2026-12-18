@@ -1,4 +1,4 @@
-// Reading a typed value for a parameter. Shared by the demo pages (demo.js) and the test (tests/value-text.mjs).
+// Reading a typed value for a parameter. Shared by the demo pages (demo.js) and the test (shared/Tests/value-text.mjs).
 // Parameters are the manifest.json entries: { type?: 'choice' | 'bool' | 'int', unit?, options?, default, max }.
 
 // Plain value for typed text, or NaN when the text does not name one (it is then ignored).

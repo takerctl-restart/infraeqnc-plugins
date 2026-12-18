@@ -10,7 +10,8 @@ for (const rate of [48000, 96000, 192000]) {
   globalThis.sampleRate = rate;
   await import(`${new URL("../../site", import.meta.url).href}/assets/worklet.js?${rate}`);
   const wasm = readFileSync(`${repo}/site/finetune/finetune.wasm`);
-  const p = new Cls({ processorOptions: { wasm, defaults: [440, 0, 0, 0], meterCount: 1 } });
+  const defaults = JSON.parse(readFileSync(`${repo}/site/finetune/manifest.json`, 'utf8')).params.map((q) => q.default);
+  const p = new Cls({ processorOptions: { wasm, defaults, meterCount: 1 } });
   p.port.onmessage({ data: { type: 'bypass', on: true } });
   p.port.onmessage({ data: { type: 'match', on: false } });
   p.mixT = 1;
