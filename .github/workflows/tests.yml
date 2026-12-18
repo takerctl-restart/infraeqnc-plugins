@@ -1,0 +1,38 @@
+# Builds and runs every ctest test (each plugin's DSP tests and the shared ones) on each push and pull request,
+# so a change that breaks a plugin shows up before a release tag is made. pluginval runs in release.yml.
+name: tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  ctest:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the tests
+        run: |
+          cmake -S . -B build -A x64
+          tests="$(ctest --test-dir build -C Release -N | sed -nE 's/.*Test +#[0-9]+: ([A-Za-z]+).*/\1/p')"
+          [ -n "$tests" ] || { echo "No tests registered"; exit 1; }
+          cmake --build build --config Release --parallel --target $tests
+
+      - name: Run the tests
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error

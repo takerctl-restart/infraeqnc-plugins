@@ -71,7 +71,10 @@ jobs:
       - name: Tests
         env:
           NAME: ${{ steps.plugin.outputs.name }}
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^(${NAME}[A-Za-z]*|ValueEntryTests)$"
+        # Two runs, so a plugin whose tests are missing or misnamed fails here instead of passing on the shared ones
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^${NAME}[A-Za-z]*$"
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^ValueEntryTests$"
 
       - name: pluginval
         env:
