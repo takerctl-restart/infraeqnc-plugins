@@ -190,6 +190,24 @@ int main()
         }
     }
 
+    std::puts ("\n== 4a. Weighting hears a high key louder than a low main of the same level ==");
+    {
+        // main 100 Hz, key 3 kHz, both -20 dB rms. Unweighted they are equal; weighted, the key counts louder,
+        // so Ride lifts the main. Identical noise on both sides could not tell the weighting from none.
+        const auto main = sine (2 * sec, 100, -20), key = sine (2 * sec, 3000, -20);
+        double g[2];
+        for (int w = 0; w < 2; ++w)
+        {
+            rc::Params p; p.weighting = w == 1; auto& b = p.full;
+            b.mode = rc::Ride; b.targetDb = 0; b.amount = 1; b.attackMs = 50; b.releaseMs = 50;
+            b.maxBoostDb = 12; b.maxCutDb = 12; b.floorDb = -60;
+            const auto o = run (p, main, &key);
+            g[w] = rmsDb (o.l, sec, 2 * sec) - rmsDb (main, sec, 2 * sec);
+        }
+        check (std::abs (g[0]) < 0.5 && g[1] - g[0] > 2.0,
+               fmt ("gain unweighted %+.2f dB (expect 0), weighted %+.2f dB (expect at least 2 dB more)", g[0], g[1]));
+    }
+
     std::puts ("\n== 4b. Ride follows a slow fade of the key (-20 -> -32 dB over 3 s) ==");
     {
         const auto main = noise (4 * sec, -20, 21);
@@ -287,7 +305,8 @@ int main()
         bool ok = finite (run (p, main, &key));
         for (auto& b : p.bands) { b.mode = rc::Comp; b.ratio = 20; b.threshDb = -60; b.kneeDb = 24; }
         ok = ok && finite (run (p, main, &key));
-        check (ok, "no NaN / blow-up");
+        ok = ok && finite (run (p, main, &key, true));   // and with the safety limiter
+        check (ok, "no NaN / blow-up (also with the limiter)");
     }
 
     std::puts ("\n== 9. High / low pass (Butterworth) ==");
@@ -392,6 +411,13 @@ int main()
         double err = 0;
         for (size_t i = (size_t) lat; i < quiet.size(); ++i) err = std::max (err, (double) std::abs (oq.l[i] - quiet[i - (size_t) lat]));
         check (err < 1e-6, fmt ("below the ceiling: untouched (delayed copy err %.2e)", err));
+
+        // After a spike the limiter lets go again: a quiet passage 0.5 s later is back to its own level
+        auto spiky = noise (2 * sec, -30, 23);
+        for (size_t i = sec / 2; i < sec / 2 + 100; ++i) spiky[i] = 4.0f;
+        const auto os = run (q, spiky, nullptr, true);
+        const double back = rmsDb (os.l, sec + (size_t) lat, 2 * sec) - rmsDb (spiky, sec, 2 * sec - (size_t) lat);
+        check (std::abs (back) < 0.1, fmt ("recovers after a spike: level 0.5 s later %+.3f dB (expect 0)", back));
     }
 
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");

@@ -159,8 +159,20 @@ int main()
             const auto out = run (p, white, fs);
             const double b = balanceDb (out, skip);
             char buf[160];
-            std::snprintf (buf, sizeof buf, "width=%3.0f%%  balance=%+.3f dB  corr=%+.2f", width * 100, b, correlation (out, skip));
-            check (std::abs (b) < 0.1, buf);
+            // Widening must actually pull the sides apart (a silent side path would still pass the balance)
+            const double corrLimit = width > 0.9f ? 0.75 : 0.9;
+            std::snprintf (buf, sizeof buf, "width=%3.0f%%  balance=%+.3f dB  corr=%+.2f (limit %.2f)", width * 100, b, correlation (out, skip), corrLimit);
+            check (std::abs (b) < 0.1 && correlation (out, skip) < corrLimit, buf);
+        }
+
+        std::puts ("== 4b. Mono Below keeps low notes centred and widens the rest ==");
+        {
+            auto sine = [fs] (double f) { std::vector<float> x ((size_t) fs); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * (float) std::sin (2.0 * 3.141592653589793 * f * (double) i / fs); return x; };
+            wc::Params p; p.width = 1.0f; p.monoBelowHz = 1000.0f;
+            const double low = correlation (run (p, sine (200.0), fs), skip), high = correlation (run (p, sine (4000.0), fs), skip);
+            char buf[160];
+            std::snprintf (buf, sizeof buf, "monoBelow=1000  corr at 200 Hz %+.3f (want > 0.99), at 4 kHz %+.2f (want < 0.9)", low, high);
+            check (low > 0.99 && high < 0.9, buf);
         }
 
         std::puts ("== 5. L/R balance on every semitone E2..A5, harmonic tones (|dB| < 0.5) ==");
@@ -189,9 +201,11 @@ int main()
                 const auto out = run (p, white, fs);
                 const double b = balanceDb (out, skip);
                 char buf[160];
-                std::snprintf (buf, sizeof buf, "mix=%3.0f%% depth=%3.0f%%  balance=%+.2f dB  corr=%+.2f",
-                               mix * 100, depth * 100, b, correlation (out, skip));
-                check (std::abs (b) < 0.5 && finite (out), buf);
+                    // The chorus must be heard: left and right drift apart
+                const double corrLimit = mix > 0.9f ? 0.3 : 0.7;
+                std::snprintf (buf, sizeof buf, "mix=%3.0f%% depth=%3.0f%%  balance=%+.2f dB  corr=%+.2f (limit %.1f)",
+                               mix * 100, depth * 100, b, correlation (out, skip), corrLimit);
+                check (std::abs (b) < 0.5 && finite (out) && correlation (out, skip) < corrLimit, buf);
             }
 
         std::puts ("== 7. Chorus + Wide together, extreme settings stay finite and balanced ==");
