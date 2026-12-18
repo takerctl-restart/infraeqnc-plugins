@@ -1,4 +1,4 @@
-// Numeric tests for FineTune's DSP. Usage: FineTuneTests
+// Numeric tests for FineTune's DSP. Usage: FineTuneTests [section ...] | --except section ...   (none runs all)
 #include "FineTuneDSP.h"
 #include <chrono>
 #include <cstdio>
@@ -135,11 +135,21 @@ size_t onset (const std::vector<float>& x, double frac)
 }
 } // namespace
 
-int main()
+int main (int argc, char** argv)
 {
-
-    std::printf ("1. Shift amounts\n");
+    // Sections can run as separate processes, so the slow ones run side by side: name them to run only those,
+    // or give --except and names to run all the others (so a new section is never left out)
+    const bool except = argc > 1 && std::strcmp (argv[1], "--except") == 0;
+    auto want = [&] (const char* section)
     {
+        if (argc < 2) return true;
+        for (int i = except ? 2 : 1; i < argc; ++i) if (std::strcmp (argv[i], section) == 0) return ! except;
+        return except;
+    };
+
+    if (want ("1"))
+    {
+        std::printf ("1. Shift amounts\n");
         ft::Params p;
         p.refHz = 442;
         check (std::abs (ft::totalCents (p) - 7.85) < 0.01, "A4 = 442 Hz is +7.85 cents", fmt ("%.3f", ft::totalCents (p)));
@@ -164,8 +174,9 @@ int main()
     const int lat = probe.latency();
     const size_t from = (size_t) (1.0 * fs), win = (size_t) fs;   // analysis window, after latency and settling
 
-    std::printf ("2. Pitch accuracy: every harmonic within 0.1 cent\n");
+    if (want ("2"))
     {
+        std::printf ("2. Pitch accuracy: every harmonic within 0.1 cent\n");
         struct Case { const char* name; double f0; double c; } cases[] = {
             { "220 Hz tone, A4 = 442 (+7.85 c)", 220, 7.85 },
             { "220 Hz tone, A4 = 415 (-101.05 c)", 220, ft::refCents (415) },
@@ -192,8 +203,9 @@ int main()
         }
     }
 
-    std::printf ("3. Chord (C4 E4 G4, 6 harmonics each) shifted +50 c\n");
+    if (want ("3"))
     {
+        std::printf ("3. Chord (C4 E4 G4, 6 harmonics each) shifted +50 c\n");
         const double f[3] = { 261.63, 329.63, 392.00 };
         const auto x = tones ({ { f[0], 6 }, { f[1], 6 }, { f[2], 6 } }, 2.5, 0.12);
         const auto y = run (x, 50);
@@ -215,19 +227,26 @@ int main()
         check (std::abs (gain) < 0.5, "Level is kept", fmt ("%+.2f dB", gain));
     }
 
-    std::printf ("4. Spurious energy, single tones\n");
-    for (double c : { 7.85, 50.0, -1200.0 })
     {
-        const auto x = tones ({ { 220, 8 } }, 2.5);
-        const auto y = run (x, c);
-        std::vector<double> want;
-        for (int h = 1; h <= 8; ++h) want.push_back (h * 220 * std::pow (2.0, c / 1200.0));
-        const double spur = spuriousDb (y, from, win, want, 6);
-        check (spur < -50, fmt ("%+.2f c: little energy away from the partials", c).c_str(), fmt ("%.1f dB", spur));
+        const double shifts[] = { 7.85, 50.0, -1200.0 };
+        const char* names[] = { "4a", "4b", "4c" };
+        for (int k = 0; k < 3; ++k)
+        {
+            if (! want (names[k])) continue;
+            const double c = shifts[k];
+            std::printf ("%s. Spurious energy, single tone shifted %+.2f c\n", names[k], c);
+            const auto x = tones ({ { 220, 8 } }, 2.5);
+            const auto y = run (x, c);
+            std::vector<double> partials;
+            for (int h = 1; h <= 8; ++h) partials.push_back (h * 220 * std::pow (2.0, c / 1200.0));
+            const double spur = spuriousDb (y, from, win, partials, 6);
+            check (spur < -50, fmt ("%+.2f c: little energy away from the partials", c).c_str(), fmt ("%.1f dB", spur));
+        }
     }
 
-    std::printf ("5. Latency and timing\n");
+    if (want ("5"))
     {
+        std::printf ("5. Latency and timing\n");
         check (lat > 0 && lat < (int) (0.1 * fs), "Latency is reported", fmt ("%.0f samples = %.1f ms", lat, lat / fs * 1000));
         // No shift: the output is the input delayed by exactly the latency
         const auto x = tones ({ { 300, 6 } }, 2.0);
@@ -279,8 +298,9 @@ int main()
         }
     }
 
-    std::printf ("6. Changes and edge cases\n");
+    if (want ("6"))
     {
+        std::printf ("6. Changes and edge cases\n");
         const auto x = tones ({ { 440, 1 } }, 3.0);
         const auto y = run (x, 0, 480, nullptr, (int) (1.0 * fs), 50);
         bool finite = true;
@@ -311,8 +331,9 @@ int main()
         check (std::abs (bestLag - 55) <= 2, "Stereo time offset is kept", fmt ("%.0f samples (want 55)", bestLag));
     }
 
-    std::printf ("6b. Mono, other sample rates, the 2-octave ends, a change without a click\n");
+    if (want ("6b"))
     {
+        std::printf ("6b. Mono, other sample rates, the 2-octave ends, a change without a click\n");
         // One channel uses its own FFT path; the frame length depends on the sample rate
         auto runAt = [] (const std::vector<float>& in, double c, double rate, int ch, int changeAt = -1, double c2 = 0)
         {
@@ -360,8 +381,9 @@ int main()
         check (ratio < 2.0, "A sudden shift has no click", fmt ("curvature around the change %.2fx the steady tone (limit 2)", ratio));
     }
 
-    std::printf ("7. CPU\n");
+    if (want ("7"))
     {
+        std::printf ("7. CPU\n");
         const auto x = tones ({ { 220, 8 }, { 277, 8 } }, 10.0);
         const auto t0 = std::chrono::steady_clock::now();
         (void) run (x, 50, 256);

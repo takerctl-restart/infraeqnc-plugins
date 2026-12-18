@@ -46,15 +46,18 @@ target_link_libraries(FineTuneShot PRIVATE juce::juce_audio_utils juce::juce_rec
 
 add_executable(FineTuneTests Tests/DspTests.cpp)
 target_include_directories(FineTuneTests PRIVATE Source)
-add_test(NAME FineTuneTests COMMAND FineTuneTests)
+# The slow sections run as their own processes, so they run side by side (testpar, ctest -j);
+# the last entry runs every other section, so a new one is never left out
+add_test(NAME FineTuneTestsPitch COMMAND FineTuneTests 2 3)
+add_test(NAME FineTuneTestsSpurA COMMAND FineTuneTests 4a)
+add_test(NAME FineTuneTestsSpurB COMMAND FineTuneTests 4b)
+add_test(NAME FineTuneTestsSpurC COMMAND FineTuneTests 4c)
+add_test(NAME FineTuneTestsRest COMMAND FineTuneTests --except 2 3 4a 4b 4c)
 
 # Saved state, including state from before Division became a plain number
-juce_add_console_app(FineTuneStateTests PRODUCT_NAME "FineTuneStateTests")
-target_sources(FineTuneStateTests PRIVATE Tests/StateTests.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
-target_compile_definitions(FineTuneStateTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-target_include_directories(FineTuneStateTests PRIVATE "${CMAKE_SOURCE_DIR}/shared")
-target_link_libraries(FineTuneStateTests PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+infraeqnc_juce_test(FineTuneStateTests Tests/StateTests.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 add_test(NAME FineTuneStateTests COMMAND FineTuneStateTests)
 
 # What a host sees: latency before prepareToPlay, reset, saved state
 infraeqnc_host_tests(FineTune Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+infraeqnc_all_tests(FineTune FineTuneTests FineTuneStateTests FineTuneHostTests)

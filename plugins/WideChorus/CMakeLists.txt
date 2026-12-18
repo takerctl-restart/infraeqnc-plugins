@@ -47,7 +47,11 @@ target_link_libraries(WideChorusShot PRIVATE juce::juce_audio_utils juce::juce_r
 # DSP tests (plain C++, no JUCE dependency)
 add_executable(WideChorusTests Tests/DspTests.cpp)
 target_include_directories(WideChorusTests PRIVATE Source)
-add_test(NAME WideChorusTests COMMAND WideChorusTests)
+# One process per sample rate, so they run side by side (testpar, ctest -j)
+add_test(NAME WideChorusTestsLowRate COMMAND WideChorusTests 44100)
+add_test(NAME WideChorusTestsBaseRate COMMAND WideChorusTests 48000)
+add_test(NAME WideChorusTestsHighRate COMMAND WideChorusTests 96000)
 
 # What a host sees: latency before prepareToPlay, reset, saved state
 infraeqnc_host_tests(WideChorus Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+infraeqnc_all_tests(WideChorus WideChorusTests WideChorusHostTests)

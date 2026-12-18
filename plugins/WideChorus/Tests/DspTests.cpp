@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <string>
 #include <vector>
@@ -103,10 +104,14 @@ bool finite (const Stereo& s)
 }
 } // namespace
 
-int main()
+int main (int argc, char** argv)
 {
+    // Sample rates can run as separate processes (e.g. "44100"), so they run side by side; none runs all three
     for (double fs : { 44100.0, 48000.0, 96000.0 })
     {
+        bool on = argc < 2;
+        for (int k = 1; k < argc; ++k) on = on || std::atof (argv[k]) == fs;
+        if (! on) continue;
         std::printf ("\n######## sample rate %.0f Hz ########\n", fs);
         const size_t n = (size_t) (2.0 * fs);
         const size_t skip = (size_t) (0.2 * fs);
