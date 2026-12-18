@@ -16,6 +16,8 @@ namespace space {
 struct FdnTargets
 {
     double predelaySeconds = 0.01;
+    // Added on top of the predelay without gliding: a change crossfades (Doppler switched on or off)
+    double extraDelaySeconds = 0.0;
     double meanFreePath = 4.0; // m, sets the line lengths
     double rt60 = 0.6;         // s, at 500 Hz and below
     double energy = 0.4;       // energy per ear at 1 kHz, relative to a unit impulse
@@ -44,6 +46,8 @@ private:
 
     DelayLine predelay;
     double predelayCur = 0;
+    double extraFrom = 0, extraTo = 0;   // samples
+    int extraFadePos = -1, extraFadeLen = 960;
 
     struct Diffuser
     {

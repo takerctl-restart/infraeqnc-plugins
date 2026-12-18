@@ -6,6 +6,7 @@ namespace space {
 namespace {
 
 constexpr double kMaxPredelay = 0.5;  // s
+constexpr double kMaxExtraDelay = 0.25; // s
 constexpr double kMaxLine = 0.3;      // s
 constexpr double kMinLine = 0.011;    // s, shortest base length before spreading
 constexpr double kDiffuserMs[4] = { 4.7, 3.6, 12.7, 9.3 };
@@ -46,7 +47,8 @@ void hadamard16(float* v)
 void FdnReverb::prepare(double sampleRate)
 {
     fs = sampleRate;
-    predelay.prepare((int) (kMaxPredelay * fs) + 2);
+    predelay.prepare((int) ((kMaxPredelay + kMaxExtraDelay) * fs) + 2);
+    extraFadeLen = std::max(1, (int) std::lround(0.02 * fs));
     for (int i = 0; i < 4; ++i)
     {
         diffusers[(size_t) i].length = std::max(2, (int) (kDiffuserMs[i] * 0.001 * fs));
@@ -60,6 +62,8 @@ void FdnReverb::prepare(double sampleRate)
 void FdnReverb::reset()
 {
     predelay.reset();
+    extraFrom = extraTo = 0;
+    extraFadePos = -1;
     for (auto& d : diffusers)
         d.line.reset();
     for (auto& l : lines)
@@ -72,6 +76,18 @@ void FdnReverb::reset()
 void FdnReverb::setTargets(const FdnTargets& t, int samplesInBlock)
 {
     target = t;
+    const double extra = std::clamp(t.extraDelaySeconds, 0.0, kMaxExtraDelay) * fs;
+    if (snap)
+    {
+        extraFrom = extraTo = extra;
+        extraFadePos = -1;
+    }
+    else if (extraFadePos < 0 && std::abs(extra - extraTo) > 0.5)
+    {
+        extraFrom = extraTo;
+        extraTo = extra;
+        extraFadePos = 0;
+    }
     const double k = snap ? 1.0 : 1.0 - std::exp(-samplesInBlock / (kGlideSeconds * fs));
     snap = false;
 
@@ -127,7 +143,17 @@ void FdnReverb::process(const float* in, float* outL, float* outR, int n)
     for (int s = 0; s < n; ++s)
     {
         predelay.write(in[s]);
-        float x = predelay.readLinear(predelayCur);
+        float x;
+        if (extraFadePos < 0)
+            x = predelay.readLinear(predelayCur + extraTo);
+        else
+        {
+            const float w = (float) extraFadePos / (float) extraFadeLen;
+            const float a = predelay.readLinear(predelayCur + extraFrom), b = predelay.readLinear(predelayCur + extraTo);
+            x = a + w * (b - a);
+            if (++extraFadePos >= extraFadeLen)
+                extraFadePos = -1;
+        }
 
         for (auto& d : diffusers)
         {

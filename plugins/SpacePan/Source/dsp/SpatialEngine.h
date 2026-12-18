@@ -38,7 +38,25 @@ struct Params
     // which combs less when the mix is summed to mono.
     bool itdFullBand = true;
     double itdCrossoverHz = 1500.0;
+
+    // Doppler: while the source moves, its pitch rises on the way in and falls on the way out.
+    // A source that stands still plays on time at any distance: the extra delay follows only the
+    // difference from a reference distance that catches up slowly (kDopplerReturn*).
+    // dopplerAmount scales the shift; 1 = sound at 343 m/s.
+    bool doppler = false;
+    double dopplerAmount = 1.0; // 0..kDopplerMaxAmount
 };
+
+constexpr double kDopplerMaxAmount = 2.0;
+// Furthest the moving distance may run ahead of the reference distance, either way, in metres
+constexpr double kDopplerSpanMeters = 10.0;
+// How the reference distance catches up once the source stops: with this time constant, but never
+// faster than kDopplerReturnSpeed. The catching up bends the pitch the other way by at most
+// kDopplerReturnSpeed / 343 m/s (about 5 cents at Amount 100 %).
+constexpr double kDopplerReturnSeconds = 2.0;
+constexpr double kDopplerReturnSpeed = 1.0; // m/s
+// Fastest the source may move while Doppler is on (a sudden jump would sweep the pitch wildly)
+constexpr double kDopplerMaxSpeed = 40.0; // m/s
 
 struct Room
 {
@@ -76,10 +94,15 @@ double computeTaps(const Room& room, double lateralDeg, double distance, double 
 class SourceRenderer
 {
 public:
-    void prepare(double sampleRate, int maxDelaySamples);
+    // extraDelaySamples: room for the shared Doppler delay on top of the taps' own
+    void prepare(double sampleRate, int maxDelaySamples, int extraDelaySamples);
     void reset();
     void setCrossover(double hz);
     void setTargets(const std::array<TapTarget, kNumTaps>& targets, int samplesInBlock);
+    // Delay added to every tap (Doppler). glide = true moves it over the block (bends the pitch);
+    // false crossfades to it, as when Doppler is switched on or off.
+    void setSharedDelay(double samples, int samplesInBlock, bool glide);
+    void jumpSharedDelay(double samples);   // at once, for the first block after a reset
 
     // Adds the rendered ears to the output buffers.
     void process(const float* in, float inGain, float* directL, float* directR,
@@ -110,6 +133,9 @@ private:
     int fadeLen = 960, holdLen = 2880;
     int fadePos = -1, holdLeft = 0;   // the reflections' shared crossfade (-1 = none) and the hold after it
     bool reflectionsMoved = false;
+    double shared = 0, sharedStep = 0;              // Doppler delay, gliding
+    double sharedFrom = 0, sharedTo = 0;            // ... or crossfading
+    int sharedFadePos = -1;
     DelayLine line;
     // Band-split copies of the input for the direct sound.
     double crossoverHz = 1500.0;
@@ -126,7 +152,8 @@ public:
     void prepare(double sampleRate);
     void reset();
 
-    int latencySamples() const { return baseDelay; }
+    // Doppler adds a fixed delay while it is on (the centre of its range), so it changes only when switched.
+    int latencySamples() const { return baseDelay + (target.doppler ? dopplerCentre : 0); }
     void setParams(const Params& p) { target = p; }
 
     // inR may be null for a mono input. Inputs and outputs may alias.
@@ -138,11 +165,18 @@ public:
 private:
     void processChunk(const float* inL, const float* inR, float* outL, float* outR, int n);
     void smoothParams(int n);
+    void updateDoppler(int n);
     void updatePresence(double db);
 
     double fs = 48000.0;
     int baseDelay = 16;
     bool snap = true;
+
+    int dopplerCentre = 0;            // samples
+    bool dopplerActive = false;
+    double movingDistance = 1.5;      // follows the distance at no more than kDopplerMaxSpeed
+    double referenceDistance = 1.5;   // catches up with it slowly
+    double sharedDelay = 0;           // samples, as last given to the renderers
 
     Params target, cur;
     double highItdShare = 1.0; // glides between 0 and 1 as itdFullBand changes

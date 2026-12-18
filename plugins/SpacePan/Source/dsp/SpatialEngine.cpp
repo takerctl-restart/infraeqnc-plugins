@@ -155,14 +155,14 @@ double computeTaps(const Room& room, double lateralDeg, double distance, double 
 
 // ---------------------------------------------------------------------------
 
-void SourceRenderer::prepare(double sampleRate, int maxDelaySamples)
+void SourceRenderer::prepare(double sampleRate, int maxDelaySamples, int extraDelaySamples)
 {
     fs = sampleRate;
     fadeLen = std::max(1, (int) std::lround(kReflectionFadeSeconds * fs));
     holdLen = (int) std::lround(kReflectionHoldSeconds * fs);
-    line.prepare(maxDelaySamples);
-    // The direct sound only needs the head delays.
-    const int directMax = (int) std::ceil(4.0 * kHeadRadius / kSpeedOfSound * fs) + 16;
+    line.prepare(maxDelaySamples + extraDelaySamples);
+    // The direct sound only needs the head delays (and the Doppler delay).
+    const int directMax = (int) std::ceil(4.0 * kHeadRadius / kSpeedOfSound * fs) + 16 + extraDelaySamples;
     lowLine.prepare(directMax);
     highLine.prepare(directMax);
     split.setup(crossoverHz, fs);
@@ -175,6 +175,8 @@ void SourceRenderer::reset()
     lowLine.reset();
     highLine.reset();
     split.reset();
+    shared = sharedStep = sharedFrom = sharedTo = 0;
+    sharedFadePos = -1;
     for (auto& tap : taps)
         for (auto& e : tap.ear)
             e = Ear {};
@@ -241,6 +243,30 @@ void SourceRenderer::setTargets(const std::array<TapTarget, kNumTaps>& targets, 
     snap = false;
 }
 
+void SourceRenderer::jumpSharedDelay(double samples)
+{
+    shared = sharedTo = samples;
+    sharedStep = 0;
+    sharedFadePos = -1;
+}
+
+void SourceRenderer::setSharedDelay(double samples, int n, bool glide)
+{
+    if (sharedFadePos >= 0)
+        return;   // a crossfade is running; the next block picks the value up
+    if (glide)
+    {
+        sharedStep = (samples - shared) / std::max(1, n);
+    }
+    else if (samples != shared)
+    {
+        sharedFrom = shared;
+        sharedTo = samples;
+        sharedStep = 0;
+        sharedFadePos = 0;
+    }
+}
+
 void SourceRenderer::process(const float* in, float inGain, float* directL, float* directR,
                              float* earlyL, float* earlyR, int n)
 {
@@ -261,6 +287,14 @@ void SourceRenderer::process(const float* in, float inGain, float* directL, floa
                     ear.fadeTo = ear.delayTo;
         }
         const float w = fadePos < 0 ? 0.0f : (float) fadePos / (float) fadeLen;
+        // Reads at a tap's own delay plus the shared (Doppler) delay
+        const float sw = sharedFadePos < 0 ? 0.0f : (float) sharedFadePos / (float) fadeLen;
+        auto read = [&](const DelayLine& d, double delay) {
+            if (sharedFadePos < 0)
+                return d.readCubic(shared + delay);
+            const float a = d.readCubic(sharedFrom + delay), b = d.readCubic(sharedTo + delay);
+            return a + sw * (b - a);
+        };
         for (int t = 0; t < kNumTaps; ++t)
         {
             float* outs[2] = { t == 0 ? directL : earlyL, t == 0 ? directR : earlyR };
@@ -269,12 +303,12 @@ void SourceRenderer::process(const float* in, float inGain, float* directL, floa
                 Ear& ear = taps[(size_t) t].ear[e];
                 float x;
                 if (t == 0)
-                    x = lowLine.readCubic(ear.delay) + highLine.readCubic(ear.delayHigh);
+                    x = read(lowLine, ear.delay) + read(highLine, ear.delayHigh);
                 else if (fadePos < 0 || ear.fadeTo == ear.delay)
-                    x = line.readCubic(ear.delay);
+                    x = read(line, ear.delay);
                 else
                 {
-                    const float from = line.readCubic(ear.delay), to = line.readCubic(ear.fadeTo);
+                    const float from = read(line, ear.delay), to = read(line, ear.fadeTo);
                     x = from + w * (to - from);
                 }
                 ear.delayHigh += ear.delayHighStep;
@@ -297,6 +331,12 @@ void SourceRenderer::process(const float* in, float inGain, float* directL, floa
         }
         else if (holdLeft > 0)
             --holdLeft;
+        shared += sharedStep;
+        if (sharedFadePos >= 0 && ++sharedFadePos >= fadeLen)
+        {
+            shared = sharedTo;
+            sharedFadePos = -1;
+        }
     }
 }
 
@@ -306,9 +346,10 @@ void SpatialEngine::prepare(double sampleRate)
 {
     fs = sampleRate;
     baseDelay = (int) std::ceil(kHeadRadius / kSpeedOfSound * fs) + 2;
+    dopplerCentre = (int) std::ceil(kDopplerMaxAmount * kDopplerSpanMeters / kSpeedOfSound * fs);
     const int maxDelay = (int) (kMaxReflectionSeconds * fs) + baseDelay * 2 + 8;
     for (auto& r : renderer)
-        r.prepare(fs, maxDelay);
+        r.prepare(fs, maxDelay, 2 * dopplerCentre + 4);
     late.prepare(fs);
     for (auto& hp : earlyHp)
         hp.setHighPass(kReverbHighPassHz, fs);
@@ -382,6 +423,41 @@ void SpatialEngine::smoothParams(int n)
     lin(cur.roomPresenceDb, target.roomPresenceDb);
     logs(cur.itdCrossoverHz, target.itdCrossoverHz);
     lin(highItdShare, shareTarget);
+    lin(cur.dopplerAmount, target.dopplerAmount);
+}
+
+// The shared delay for Doppler: the centre of the range plus the moving distance's lead over the
+// reference distance. Switching on or off crossfades to the new delay instead of sweeping to it.
+void SpatialEngine::updateDoppler(int n)
+{
+    const bool on = target.doppler;
+    if (snap || on != dopplerActive)
+    {
+        movingDistance = referenceDistance = cur.distance;
+        const double d = on ? (double) dopplerCentre : 0.0;
+        for (auto& r : renderer)
+        {
+            if (snap)
+                r.jumpSharedDelay(d);
+            else
+                r.setSharedDelay(d, n, false);
+        }
+        sharedDelay = d;
+        dopplerActive = on;
+        return;
+    }
+    if (!on)
+        return;
+    const double maxStep = kDopplerMaxSpeed * n / fs;
+    movingDistance += std::clamp(cur.distance - movingDistance, -maxStep, maxStep);
+    const double maxReturn = kDopplerReturnSpeed * n / fs;
+    referenceDistance += std::clamp((1.0 - std::exp(-n / (kDopplerReturnSeconds * fs))) * (movingDistance - referenceDistance),
+                                    -maxReturn, maxReturn);
+    referenceDistance = std::clamp(referenceDistance, movingDistance - kDopplerSpanMeters, movingDistance + kDopplerSpanMeters);
+    const double amount = std::clamp(cur.dopplerAmount, 0.0, kDopplerMaxAmount);
+    sharedDelay = dopplerCentre + amount * (movingDistance - referenceDistance) / kSpeedOfSound * fs;
+    for (auto& r : renderer)
+        r.setSharedDelay(sharedDelay, n, true);
 }
 
 void SpatialEngine::processChunk(const float* inL, const float* inR, float* outL, float* outR, int n)
@@ -421,6 +497,7 @@ void SpatialEngine::processChunk(const float* inL, const float* inR, float* outL
     stereoAtomic.store((float) stereo, std::memory_order_relaxed);
 
     smoothParams(n);
+    updateDoppler(n);
     updatePresence(cur.roomPresenceDb);
 
     const Room room = Room::fromSize(cur.roomSize);
@@ -462,7 +539,10 @@ void SpatialEngine::processChunk(const float* inL, const float* inR, float* outL
     FdnTargets ft;
     const double rt = room.rt60(cur.absorption, cur.decay);
     const double criticalDistance = 0.057 * std::sqrt(room.volume() / rt);
+    // The late tail takes the Doppler delay's centre only: it is diffuse, so following the motion
+    // would add nothing but a smeared pitch.
     ft.predelaySeconds = lateDelay + (double) baseDelay / fs;
+    ft.extraDelaySeconds = (dopplerActive ? (double) dopplerCentre : 0.0) / fs;
     ft.meanFreePath = 4.0 * room.volume() / room.surface();
     ft.rt60 = rt;
     ft.energy = 1.0 / (criticalDistance * criticalDistance);

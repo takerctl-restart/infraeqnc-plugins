@@ -11,7 +11,9 @@
 //  - Room 2.5k cuts the room sound at 2.5 kHz and leaves the direct sound alone,
 //  - automation and odd block sizes stay finite, and moving the pan or the
 //    ITD Band does not click,
-//  - moving the distance does not bend the pitch of the room sound.
+//  - moving the distance does not bend the pitch of the room sound,
+//  - with Doppler on, a still source is only delayed, a moving one shifts in pitch by its speed
+//    times Amount, and it comes back on time after it stops.
 //
 // Run with --render <folder> to also write listening examples as WAV files.
 
@@ -705,6 +707,136 @@ void testDistanceMoveKeepsPitch()
           fmt("pitch while moving %.1f Hz (expect 1000 within 1)", median));
 }
 
+// Renders a 1 kHz tone with the distance given per block by path(seconds); direct sound only unless
+// the params say otherwise.
+std::vector<float> renderMoving(Params p, double fs, double seconds, double (*path)(double))
+{
+    const size_t n = (size_t) (seconds * fs);
+    std::vector<float> in(n), l(n), r(n);
+    for (size_t i = 0; i < n; ++i)
+        in[i] = (float) (0.25 * std::sin(2.0 * kPi * 1000.0 * (double) i / fs));
+    SpatialEngine eng;
+    eng.prepare(fs);
+    const int block = 256;
+    for (size_t pos = 0; pos < n; pos += block)
+    {
+        p.distance = path((double) pos / fs);
+        eng.setParams(p);
+        const int len = (int) std::min((size_t) block, n - pos);
+        eng.process(in.data() + pos, nullptr, l.data() + pos, r.data() + pos, len);
+    }
+    return l;
+}
+
+// Median cycle-by-cycle frequency (upward zero crossings) over [from, to) seconds
+double medianPitch(const std::vector<float>& x, double fs, double from, double to)
+{
+    std::vector<double> freqs;
+    double last = -1.0;
+    for (size_t i = (size_t) (from * fs) + 1; i < (size_t) (to * fs) && i < x.size(); ++i)
+        if (x[i - 1] < 0.0f && x[i] >= 0.0f)
+        {
+            const double cross = (double) (i - 1) + (double) x[i - 1] / (double) (x[i - 1] - x[i]);
+            if (last >= 0.0)
+                freqs.push_back(fs / (cross - last));
+            last = cross;
+        }
+    std::sort(freqs.begin(), freqs.end());
+    return freqs.empty() ? 0.0 : freqs[freqs.size() / 2];
+}
+
+// Doppler: a source that stands still is only delayed by the reported latency; moving away lowers
+// the pitch and coming closer raises it, in proportion to Amount; once it stops, it returns to time.
+void testDoppler()
+{
+    const double fs = 48000.0;
+    Params dry;
+    dry.mix = 0.0;   // direct sound only
+    Params on = dry;
+    on.doppler = true;
+
+    {
+        SpatialEngine a, b;
+        a.prepare(fs);
+        b.prepare(fs);
+        a.setParams(dry);
+        b.setParams(on);
+        const int extra = b.latencySamples() - a.latencySamples();
+        const auto still = [](double) { return 4.0; };
+        const auto off = renderMoving(dry, fs, 1.0, still), dop = renderMoving(on, fs, 1.0, still);
+        double err = 0.0;
+        for (size_t i = (size_t) (0.5 * fs); i < off.size(); ++i)
+            err = std::max(err, (double) std::abs(dop[i] - off[i - (size_t) extra]));
+        check(extra > 0 && err < 1e-5, "Doppler on, standing still: only delayed by the added latency",
+              fmt("added latency %.0f samples (%.1f ms), difference %.1e", extra, 1000.0 * extra / fs, err));
+    }
+
+    // 2 m -> 10 m in 0.8 s (10 m/s) and back
+    const auto away = [](double t) { return 2.0 + 8.0 * std::clamp((t - 0.5) / 0.8, 0.0, 1.0); };
+    const auto closer = [](double t) { return 10.0 - 8.0 * std::clamp((t - 0.5) / 0.8, 0.0, 1.0); };
+    const double expectAway = 1000.0 * (1.0 - 10.0 / 343.0), expectCloser = 1000.0 * (1.0 + 10.0 / 343.0);
+    const double pAway = medianPitch(renderMoving(on, fs, 1.5, away), fs, 0.6, 1.2);
+    const double pCloser = medianPitch(renderMoving(on, fs, 1.5, closer), fs, 0.6, 1.2);
+    check(std::abs(pAway - expectAway) < 3.0 && std::abs(pCloser - expectCloser) < 3.0,
+          "Doppler at 10 m/s: lower going away, higher coming closer",
+          fmt("away %.1f Hz (expect %.1f), closer %.1f Hz", pAway, expectAway, pCloser) + fmt(" (expect %.1f)", expectCloser));
+
+    Params twice = on, none = on;
+    twice.dopplerAmount = 2.0;
+    none.dopplerAmount = 0.0;
+    const double pTwice = medianPitch(renderMoving(twice, fs, 1.5, away), fs, 0.6, 1.2);
+    const double pNone = medianPitch(renderMoving(none, fs, 1.5, away), fs, 0.6, 1.2);
+    check(std::abs((1000.0 - pTwice) - 2.0 * (1000.0 - pAway)) < 3.0 && std::abs(pNone - 1000.0) < 0.5,
+          "Doppler Amount scales the shift",
+          fmt("Amount 200 %%: %.1f Hz, 0 %%: %.1f Hz", pTwice, pNone));
+
+    // After the move it catches up: the pitch bends back by no more than the return speed allows,
+    // and some seconds later the source plays on time again (compared by the tone's phase).
+    const double total = 15.0;
+    const auto out = renderMoving(on, fs, total, away);
+    const double pReturn = medianPitch(out, fs, 1.5, 3.0);
+    const auto stillAt10 = [](double) { return 10.0; };
+    const auto ref = renderMoving(on, fs, total, stillAt10);
+    std::complex<double> co = 0, cr = 0;
+    for (size_t i = (size_t) ((total - 0.5) * fs); i < out.size(); ++i)
+    {
+        const auto ph = std::polar(1.0, -2.0 * kPi * 1000.0 * (double) i / fs);
+        co += (double) out[i] * ph;
+        cr += (double) ref[i] * ph;
+    }
+    const double lateMs = std::arg(cr / co) / (2.0 * kPi * 1000.0) * 1000.0;
+    check(std::abs(pReturn - 1000.0) < 1000.0 * kDopplerReturnSpeed / 343.0 + 0.5 && std::abs(lateMs) < 0.2,
+          "Doppler returns to time after the move",
+          fmt("pitch while returning %.1f Hz, %.0f s in it is %.3f ms off a still source", pReturn, total, lateMs));
+
+    // Switching Doppler on and off while playing crossfades (no jump in the waveform)
+    {
+        const size_t n = (size_t) (1.5 * fs);
+        std::vector<float> in(n), l(n), r(n);
+        for (size_t i = 0; i < n; ++i)
+            in[i] = (float) (0.25 * std::sin(2.0 * kPi * 1000.0 * (double) i / fs));
+        SpatialEngine eng;
+        eng.prepare(fs);
+        Params p;
+        for (size_t pos = 0; pos < n; pos += 256)
+        {
+            const double t = (double) pos / fs;
+            p.doppler = t >= 0.5 && t < 1.0;
+            eng.setParams(p);
+            const int len = (int) std::min((size_t) 256, n - pos);
+            eng.process(in.data() + pos, nullptr, l.data() + pos, r.data() + pos, len);
+        }
+        double steady = 0, worst = 0;
+        for (size_t i = (size_t) (0.3 * fs); i < n; ++i)
+        {
+            const double d = std::abs(l[i] - 2.0f * l[i - 1] + l[i - 2]);
+            (i < (size_t) (0.5 * fs) ? steady : worst) = std::max(i < (size_t) (0.5 * fs) ? steady : worst, d);
+        }
+        check(worst < 4 * steady, "switching Doppler on and off has no click",
+              fmt("curvature while switching %.2fx steady state (limit 4)", worst / steady));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -722,6 +854,7 @@ int main(int argc, char** argv)
     testItdBandChangeHasNoClick();
     testRoomPresence();
     testDistanceMoveKeepsPitch();
+    testDoppler();
 
     if (argc >= 3 && std::strcmp(argv[1], "--render") == 0)
         render(argv[2]);
