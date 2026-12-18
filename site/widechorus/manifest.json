@@ -3,7 +3,7 @@
   "wasm": "widechorus.wasm",
   "params": [
     { "id": "wideOn",    "name": "Wide On",    "type": "bool",  "default": 1, "tip": "90° の位相差で左右に広げる処理をオンにします" },
-    { "id": "width",     "name": "Width",      "min": 0,    "max": 1,     "default": 0.6,   "unit": "pct", "tip": "広げる量です。スコープの中央から左右へドラッグして決めます。0 % で元の広がりのまま、100 % でいちばん広くなります。右クリックで数値を打ち込めます" },
+    { "id": "width",     "name": "Width",      "min": 0,    "max": 1,     "default": 0.6,   "unit": "pct", "tip": "音を広げる幅です" },
     { "id": "monoBelow", "name": "Mono Below", "min": 20,   "max": 3000,  "centre": 300,  "default": 250,   "unit": "hz", "tip": "これより低い音は広げずに中央に残します。低音がぼやけるのを防ぎます" },
     { "id": "sideTone",  "name": "Side Tone",  "min": 1000, "max": 20000, "centre": 6000, "default": 12000, "unit": "hz", "tip": "これより高い音は広げません。高い音がざらつくときに下げます" },
     { "id": "chorusOn",  "name": "Chorus On",  "type": "bool",  "default": 0, "tip": "左右で逆向きに揺らすコーラスをオンにします。音像の中心は動きません" },

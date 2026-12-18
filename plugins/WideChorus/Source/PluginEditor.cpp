@@ -4,7 +4,7 @@ namespace
 {
 inline juce::String U (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
-const char* tipWidth     = u8"広げる量です。スコープの中央から左右へドラッグして決めます。0 % で元の広がりのまま、100 % でいちばん広くなります。右クリックで数値を打ち込めます";
+const char* tipWidth     = u8"音を広げる幅です";
 const char* tipWide      = u8"90° の位相差で左右に広げる処理をオンにします";
 const char* tipMonoBelow = u8"これより低い音は広げずに中央に残します。低音がぼやけるのを防ぎます";
 const char* tipSideTone  = u8"これより高い音は広げません。高い音がざらつくときに下げます";

@@ -33,7 +33,7 @@ const KnobDef knobDefs[] = {
 };
 
 const char* tipThresh   = "自分のトラックの音量がこれを超えると押さえ始めます";
-const char* tipFloor    = "自分のトラックの音量がこれより小さいあいだは動きを止めます。Duck は元に戻し、Ride はその場で保ちます。Ride は Sidechain の音量も見ます";
+const char* tipFloor    = "指定した音量よりも大きい音を変化させます";
 const char* tipDuckThr  = "Sidechain が自分のトラックよりこの値以上大きくなると下げ始めます";
 const char* tipTarget   = "保ちたい「自分のトラック − Sidechain」の音量差です";
 const char* tipGain     = "この帯域の音量を足し引きします。スペクトルの上で上下にドラッグしても変えられます";
