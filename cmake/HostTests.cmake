@@ -1,0 +1,11 @@
+# <Name>HostTests: shared/Tests/HostTests.cpp built against one plugin's processor (latency, reset, saved state).
+# infraeqnc_host_tests(<Name> <plugin sources...> [LIBS <libraries...>])
+function(infraeqnc_host_tests name)
+    cmake_parse_arguments(ARG "" "" "LIBS" ${ARGN})
+    juce_add_console_app(${name}HostTests PRODUCT_NAME "${name}HostTests")
+    target_sources(${name}HostTests PRIVATE "${CMAKE_SOURCE_DIR}/shared/Tests/HostTests.cpp" ${ARG_UNPARSED_ARGUMENTS})
+    target_compile_definitions(${name}HostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0)
+    target_include_directories(${name}HostTests PRIVATE "${CMAKE_SOURCE_DIR}/shared" "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(${name}HostTests PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags ${ARG_LIBS})
+    add_test(NAME ${name}HostTests COMMAND ${name}HostTests)
+endfunction()

@@ -62,12 +62,12 @@ std::vector<float> run (const std::vector<float>& in, double cents, int block = 
 }
 
 // Frequency of the strongest component in [lo, hi] over x[from, from+len): Hann-windowed DFT scan + parabolic refine
-double peakFreq (const std::vector<float>& x, size_t from, size_t len, double lo, double hi)
+double peakFreq (const std::vector<float>& x, size_t from, size_t len, double lo, double hi, double rate = fs)
 {
     auto mag = [&] (double f)
     {
         double re = 0, im = 0;
-        const double w = 2 * pi * f / fs;
+        const double w = 2 * pi * f / rate;
         for (size_t i = 0; i < len; ++i)
         {
             const double win = 0.5 - 0.5 * std::cos (2 * pi * (double) i / (double) (len - 1));
@@ -309,6 +309,55 @@ int main()
             if (s > best) { best = s; bestLag = lag; }
         }
         check (std::abs (bestLag - 55) <= 2, "Stereo time offset is kept", fmt ("%.0f samples (want 55)", bestLag));
+    }
+
+    std::printf ("6b. Mono, other sample rates, the 2-octave ends, a change without a click\n");
+    {
+        // One channel uses its own FFT path; the frame length depends on the sample rate
+        auto runAt = [] (const std::vector<float>& in, double c, double rate, int ch, int changeAt = -1, double c2 = 0)
+        {
+            ft::Engine e;
+            e.prepare (rate, ch, 480);
+            e.setCents (c);
+            std::vector<float> l (in), r (in);
+            for (size_t s = 0; s < in.size(); s += 480)
+            {
+                if (changeAt >= 0 && (int) s >= changeAt) e.setCents (c2);
+                const int n = (int) std::min<size_t> (480, in.size() - s);
+                float* io[2] = { l.data() + s, r.data() + s };
+                e.process (io, ch, n);
+            }
+            return l;
+        };
+        auto sineAt = [] (double f, double rate, double seconds)
+        {
+            std::vector<float> x ((size_t) (seconds * rate));
+            for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.3 * std::sin (2 * pi * f * (double) i / rate));
+            return x;
+        };
+        for (double rate : { 44100.0, 96000.0 })
+            for (int ch : { 1, 2 })
+            {
+                const auto y = runAt (sineAt (220, rate, 2.0), 50, rate, ch);
+                const double got = cents (peakFreq (y, (size_t) (1.0 * rate), (size_t) (0.8 * rate), 220, 240, rate), 220);
+                check (std::abs (got - 50) < 0.1, ch == 1 ? "Mono, +50 c" : "Stereo, +50 c",
+                       fmt ("%.0f Hz: %.3f c", rate, got));
+            }
+        const double up = cents (peakFreq (run (tones ({ { 110, 1 } }, 2.0), 2400), from, win, 420, 460), 110);
+        const double down = cents (peakFreq (run (tones ({ { 880, 1 } }, 2.0), -2400), from, win, 210, 230), 880);
+        check (std::abs (up - 2400) < 0.5 && std::abs (down + 2400) < 0.5, "The +-2 octave ends are exact",
+               fmt ("%.2f c and %.2f c", up, down));
+
+        // A sudden fifth up: the largest curvature around the change vs the steady tone before and after it
+        const auto y = runAt (sineAt (440, fs, 3.0), 0, fs, 2, (int) (1.5 * fs), 700);
+        auto curvature = [&] (double a, double b)
+        {
+            double m = 0;
+            for (size_t i = (size_t) (a * fs) + 2; i < (size_t) (b * fs); ++i) m = std::max (m, (double) std::abs (y[i] - 2 * y[i - 1] + y[i - 2]));
+            return m;
+        };
+        const double ratio = curvature (1.5, 2.0) / std::max (curvature (1.0, 1.4), curvature (2.4, 2.9));
+        check (ratio < 2.0, "A sudden shift has no click", fmt ("curvature around the change %.2fx the steady tone (limit 2)", ratio));
     }
 
     std::printf ("7. CPU\n");

@@ -420,6 +420,79 @@ int main()
         check (std::abs (back) < 0.1, fmt ("recovers after a spike: level 0.5 s later %+.3f dB (expect 0)", back));
     }
 
+    std::puts ("\n== 11. Other sample rates: Comp level, 3 Band flat when off, latency with lookahead ==");
+    for (double rate : { 44100.0, 96000.0 })
+    {
+        auto runAt = [rate] (const rc::Params& p, const Sig& in)
+        {
+            rc::Engine e; e.prepare (rate);
+            Sig l (in), r (in);
+            for (size_t s = 0; s < in.size(); s += 256)
+            {
+                const int n = (int) std::min<size_t> (256, in.size() - s);
+                e.setParams (p);
+                e.process (l.data() + s, r.data() + s, nullptr, nullptr, n);
+            }
+            return l;
+        };
+        const size_t len = (size_t) rate;
+        Sig in (len);
+        for (size_t i = 0; i < len; ++i) in[i] = (float) (std::pow (10.0, -10.0 / 20.0) * std::sqrt (2.0) * std::sin (2.0 * rc::kPi * 1000.0 * (double) i / rate));
+        rc::Params p; p.limiter = false; auto& b = p.full;
+        b.mode = rc::Comp; b.threshDb = -20; b.ratio = 4; b.kneeDb = 0; b.attackMs = 1; b.releaseMs = 50;
+        const double out = rmsDb (runAt (p, in), len / 2, len);
+
+        rc::Params off; off.limiter = false; off.threeBand = true;
+        for (auto& band : off.bands) band.on = false;
+        const auto o = runAt (off, in);
+        const double flat = rmsDb (o, len / 2, len) - rmsDb (in, len / 2, len);
+
+        rc::Params la; la.lookahead = true; la.limiter = false;
+        rc::Engine e; e.prepare (rate); e.setParams (la);
+        const int want = (int) std::lround (0.005 * rate);
+        check (std::abs (out + 17.5) < 0.3 && std::abs (flat) < 0.05 && e.getLatency() == want,
+               fmt ("%.0f Hz: Comp %.2f dB (expect -17.5), 3 Band off %+.3f dB, ", rate, out, flat)
+                   + fmt ("lookahead latency %.0f (expect %.0f)", e.getLatency(), want));
+    }
+
+    std::puts ("\n== 12. Switching Full / 3 Band and the mode has no click ==");
+    {
+        // 1 kHz at -10 dB, compressed; the setting changes at 0.5 s. A click is broadband, so the output is
+        // high-passed at 6 kHz (two sections) and its peak after the change is compared with the tone.
+        const auto in = sine (sec, 1000, -10);
+        auto clickDb = [&] (rc::Params a, rc::Params bP)
+        {
+            rc::Engine e; e.prepare (fs);
+            Sig l (in), r (in);
+            for (size_t s = 0; s < in.size(); s += 256)
+            {
+                const int n = (int) std::min<size_t> (256, in.size() - s);
+                e.setParams (s < sec / 2 ? a : bP);
+                e.process (l.data() + s, r.data() + s, nullptr, nullptr, n);
+            }
+            const double w = 2.0 * rc::kPi * 6000.0 / fs, cw = std::cos (w), al = std::sin (w) / (2.0 * 0.7071);
+            const double b0 = (1 + cw) / 2 / (1 + al), b1 = -(1 + cw) / (1 + al), a1 = -2 * cw / (1 + al), a2 = (1 - al) / (1 + al);
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, v1 = 0, v2 = 0, m = 0;
+            for (size_t i = 0; i < sec / 2 + sec / 10; ++i)
+            {
+                const double y = b0 * l[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                x2 = x1; x1 = l[i]; y2 = y1; y1 = y;
+                const double v = b0 * y + b1 * u1 + b0 * u2 - a1 * v1 - a2 * v2;
+                u2 = u1; u1 = y; v2 = v1; v1 = v;
+                if (i >= sec / 2) m = std::max (m, std::abs (v));
+            }
+            return 20.0 * std::log10 (m / (std::pow (10.0, -10.0 / 20.0) * std::sqrt (2.0)) + 1e-12);
+        };
+        rc::Params full; full.limiter = false;
+        full.full.mode = rc::Comp; full.full.threshDb = -20; full.full.ratio = 4;
+        rc::Params three = full; three.threeBand = true;
+        for (auto& band : three.bands) { band.mode = rc::Comp; band.threshDb = -20; band.ratio = 4; }
+        rc::Params duck = full; duck.full.mode = rc::Duck;
+        const double d1 = clickDb (full, three), d2 = clickDb (three, full), d3 = clickDb (full, duck);
+        check (std::max ({ d1, d2, d3 }) < -40.0,
+               fmt ("above 6 kHz after the change, re the tone: Full -> 3 Band %.1f dB, back %.1f dB, Comp -> Duck %.1f dB (limit -40)", d1, d2, d3));
+    }
+
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }

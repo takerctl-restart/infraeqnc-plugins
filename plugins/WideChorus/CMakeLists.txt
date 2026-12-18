@@ -48,3 +48,6 @@ target_link_libraries(WideChorusShot PRIVATE juce::juce_audio_utils juce::juce_r
 add_executable(WideChorusTests Tests/DspTests.cpp)
 target_include_directories(WideChorusTests PRIVATE Source)
 add_test(NAME WideChorusTests COMMAND WideChorusTests)
+
+# What a host sees: latency before prepareToPlay, reset, saved state
+infraeqnc_host_tests(WideChorus Source/PluginProcessor.cpp Source/PluginEditor.cpp)

@@ -48,3 +48,6 @@ target_link_libraries(RelativeCompShot PRIVATE juce::juce_audio_utils juce::juce
 add_executable(RelativeCompTests Tests/DspTests.cpp)
 target_include_directories(RelativeCompTests PRIVATE Source)
 add_test(NAME RelativeCompTests COMMAND RelativeCompTests)
+
+# What a host sees: latency before prepareToPlay, reset, saved state
+infraeqnc_host_tests(RelativeComp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
