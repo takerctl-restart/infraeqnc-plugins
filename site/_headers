@@ -1,7 +1,8 @@
 # Response headers for every page (Cloudflare Workers static assets; this file is not served).
-# 'wasm-unsafe-eval' lets the demo compile its WebAssembly; nothing else may run code.
+# 'wasm-unsafe-eval' lets the demo compile its WebAssembly. The only outside code is Cloudflare Web Analytics
+# (static.cloudflareinsights.com), which reports page views to cloudflareinsights.com.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
