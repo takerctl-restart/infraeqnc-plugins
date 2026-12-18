@@ -28,7 +28,7 @@ const std::vector<KnobSpec> kSections[kNumSections] = {
     { { ParamId::dopplerAmount, u8"動かしたときの音程の変わり方です。100 % で実際の音の速さどおり、200 % で倍に変わります" } },
 };
 
-const char* kRoomTip = u8"部屋を上から見た図です。音源をドラッグすると向きと距離が変わります。ダブルクリックで初期の位置に戻ります。右クリックで向きを数値で打ち込めます";
+const char* kRoomTip = u8"耳と音源の位置関係のイメージです";
 
 constexpr int pad = 16, leftW = 300, gap = 24;
 constexpr int knobW = 101, dial = 64, textH = 18, labelH = 16, titleH = 20;
@@ -193,8 +193,7 @@ SpacePanEditor::SpacePanEditor(SpacePanProcessor& p) : AudioProcessorEditor(&p),
             addAndMakeVisible(k->label);
             knobs.push_back(std::move(k));
         }
-    dopplerButton.setTooltip(U(u8"音源を動かしている間だけ、近づくと高く、離れると低くします。止まった音は距離にかかわらず拍どおりに鳴ります。"
-                               u8"オンの間は音が約 59 ms 遅れますが、DAW が補正します"));
+    dopplerButton.setTooltip(U(u8"ドップラー効果を再現します"));
     addAndMakeVisible(dopplerButton);
     dopplerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.state, ParamId::doppler, dopplerButton);
     // Amount stays usable while Doppler is off (it can be set first), but reads as inactive

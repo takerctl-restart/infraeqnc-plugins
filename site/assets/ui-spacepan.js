@@ -3,7 +3,7 @@
 //
 // The room view is a control too: dragging the source sets Azimuth (direction) and Distance.
 
-const ROOM_TIP = '部屋を上から見た図です。音源をドラッグすると向きと距離が変わります。ダブルクリックで初期の位置に戻ります。右クリックで向きを数値で打ち込めます';
+const ROOM_TIP = '耳と音源の位置関係のイメージです';
 const MAX_SPREAD_DEG = 45; // space::kMaxSpreadDeg
 
 // space::Room::fromSize and Room::rt60
