@@ -15,3 +15,6 @@ site/**/*.wasm
 
 # npm ci for wrangler (site.yml)
 /node_modules/
+
+# lib/testpar results
+/.testpar/
