@@ -20,3 +20,11 @@ cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--vali
 [[test]]
 name = "pluginval-FineTune"
 cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/FineTune/FineTune_artefacts/Release/VST3/FineTune.vst3"]
+
+[[test]]
+name = "pluginval-SpacePan"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/SpacePan/SpacePan_artefacts/Release/VST3/SpacePan.vst3"]
+
+[[test]]
+name = "pluginval-ClearDrive"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/ClearDrive/ClearDrive_artefacts/Release/VST3/ClearDrive.vst3"]
