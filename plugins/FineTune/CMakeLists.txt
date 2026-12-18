@@ -1,4 +1,4 @@
-project(FineTune VERSION 0.1.0 LANGUAGES C CXX)
+project(FineTune VERSION 0.1.1 LANGUAGES C CXX)
 
 juce_add_plugin(FineTune
     COMPANY_NAME                "infraeqnc"
