@@ -238,6 +238,67 @@ private:
     int numSections = 0, numOrder = -1;
 };
 
+//==============================================================================
+// A ButterFilter that changes without clicks: the cutoff glides (in octaves, about 20 ms), and a change
+// of order (turning the filter on or off, or a new slope) crossfades from the old filter to the new one.
+class GlidingPass
+{
+public:
+    void prepare (double sampleRate, bool isHighPass)
+    {
+        fs = sampleRate; highPass = isHighPass;
+        fadeLen = std::max (1, (int) std::lround (0.02 * fs));
+        glideCoeff = 1.0 - std::exp (-(double) updateEvery / (0.02 * fs));
+        reset();
+    }
+    void reset() { cur.reset(); prev.reset(); fade = 0; started = false; }
+
+    void set (double f, int order)
+    {
+        target = f;
+        if (! started)
+        {
+            started = true; now = f; numOrder = order;
+            cur.setup (fs, highPass, now, numOrder);
+            return;
+        }
+        if (order != numOrder)
+        {
+            prev = cur;                    // keeps running (state and coefficients) while it fades out
+            cur = ButterFilter();
+            numOrder = order;
+            cur.setup (fs, highPass, now, numOrder);
+            fade = fadeLen;
+        }
+    }
+
+    double process (double x) noexcept
+    {
+        if (now != target && --untilUpdate <= 0)
+        {
+            untilUpdate = updateEvery;
+            const double ln = std::log (now), lt = std::log (target);
+            now = std::abs (lt - ln) < 1e-3 ? target : std::exp (ln + (lt - ln) * glideCoeff);
+            cur.setup (fs, highPass, now, numOrder);   // same order: new coefficients, state kept
+        }
+        double y = cur.process (x);
+        if (fade > 0)
+        {
+            const double a = (double) fade / fadeLen;
+            y = y * (1.0 - a) + prev.process (x) * a;
+            --fade;
+        }
+        return y;
+    }
+
+private:
+    static constexpr int updateEvery = 16;
+    ButterFilter cur, prev;
+    double fs = 48000.0, now = 1000.0, target = 1000.0, glideCoeff = 0.1;
+    int numOrder = 0, fade = 0, fadeLen = 1, untilUpdate = 0;
+    bool highPass = true, started = false;
+};
+
 // Slope choices shared by the plugin and the editor (dB/oct = 6 * order)
 constexpr std::array<int, 6> filterOrders { 1, 2, 3, 4, 6, 8 };
 // Slope parameter index: 0 = Off, then the orders above
@@ -402,7 +463,8 @@ public:
         outSm.prepare (fs, 0.02);
         limiter.prepare (fs);
         lastX1 = lastX2 = -1.0f;
-        lastHpf = lastLpf = -1.0f; lastHpfOrder = lastLpfOrder = -1;
+        for (auto& f : hpf) f.prepare (fs, true);
+        for (auto& f : lpf) f.prepare (fs, false);
         hasParams = false;
         weightReady = false;
         reset();
@@ -454,16 +516,8 @@ public:
 
         const int hOrder = p.hpfHz > hpfOffHz ? p.hpfOrder : 0;
         const int lOrder = p.lpfHz < lpfOffHz ? p.lpfOrder : 0;
-        if (p.hpfHz != lastHpf || hOrder != lastHpfOrder)
-        {
-            lastHpf = p.hpfHz; lastHpfOrder = hOrder;
-            for (auto& f : hpf) f.setup (fs, true, p.hpfHz, hOrder);
-        }
-        if (p.lpfHz != lastLpf || lOrder != lastLpfOrder)
-        {
-            lastLpf = p.lpfHz; lastLpfOrder = lOrder;
-            for (auto& f : lpf) f.setup (fs, false, p.lpfHz, lOrder);
-        }
+        for (auto& f : hpf) f.set (p.hpfHz, hOrder);
+        for (auto& f : lpf) f.set (p.lpfHz, lOrder);
 
         const int la = latencyFor (p.lookahead);
         for (auto& d : delays) d.setDelay (la);
@@ -552,9 +606,7 @@ private:
     float lastX1 = -1, lastX2 = -1;
     bool hasParams = false, weightReady = false, useWeighting = false, useLimiter = false;
     int latency = 0;
-    std::array<ButterFilter, 2> hpf, lpf;
-    float lastHpf = -1, lastLpf = -1;
-    int lastHpfOrder = -1, lastLpfOrder = -1;
+    std::array<GlidingPass, 2> hpf, lpf;
     PeakLimiter limiter;
     double ceiling = 1.0, outPeak = 0.0, limMinGain = 1.0;
 };

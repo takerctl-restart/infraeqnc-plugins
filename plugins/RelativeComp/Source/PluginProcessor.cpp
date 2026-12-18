@@ -108,6 +108,12 @@ RelativeCompProcessor::RelativeCompProcessor()
         p.target = get (pre + "target"); p.amount = get (pre + "amount");
         p.floor = get (pre + "floor"); p.gain = get (pre + "gain");
     }
+
+    // Hosts may ask for the latency before prepareToPlay; report the value at the default rate until then
+    engine.prepare (currentSampleRate.load());
+    engine.setParams (readParams());
+    pendingLatency.store (engine.getLatency());
+    setLatencySamples (engine.getLatency());
 }
 
 bool RelativeCompProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

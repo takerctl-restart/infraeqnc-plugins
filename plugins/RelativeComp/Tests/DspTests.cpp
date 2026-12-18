@@ -1,6 +1,7 @@
 // Numerical checks for the RelativeComp DSP core.
 #include "RelativeCompDSP.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -327,6 +328,46 @@ int main (int argc, char** argv)
         const double d600 = toneThrough (ll, 600), d60 = toneThrough (ll, 60);
         check (std::abs (d600 + 24.1) < 1.0 && std::abs (d60) < 0.2,
                fmt ("LPF 300 Hz 24 dB/oct: 600 Hz %+.2f (expect about -24.1), 60 Hz %+.3f dB", d600, d60));
+    }
+
+    std::puts ("\n== 9b. Pass filters change without clicks ==");
+    {
+        // A 1 kHz tone; halfway through, the filter settings change at a block boundary. The largest step
+        // between neighbouring output samples must stay near the tone's own (no jump in the waveform).
+        auto worstStep = [&] (rc::Params before, rc::Params after)
+        {
+            before.full.on = after.full.on = false;
+            before.limiter = after.limiter = false;
+            const auto in = sine (sec, 1000, -12);
+            rc::Engine e;
+            e.prepare (fs);
+            Sig o = in, r = in;
+            const int block = 256;
+            for (size_t s0 = 0; s0 < in.size(); s0 += block)
+            {
+                const int n = (int) std::min<size_t> (block, in.size() - s0);
+                e.setParams (s0 < in.size() / 2 ? before : after);
+                e.process (o.data() + s0, r.data() + s0, nullptr, nullptr, n);
+            }
+            double step = 0, ref = 0;
+            for (size_t i = in.size() / 4; i < in.size(); ++i)
+            {
+                step = std::max (step, (double) std::abs (o[i] - o[i - 1]));
+                ref  = std::max (ref,  (double) std::abs (in[i] - in[i - 1]));
+            }
+            return step / ref;
+        };
+        rc::Params off;                               // both filters off
+        rc::Params lp; lp.lpfHz = 300; lp.lpfOrder = 4;
+        rc::Params lpHi = lp; lpHi.lpfHz = 8000;
+        rc::Params lp2; lp2.lpfHz = 1500; lp2.lpfOrder = 2;   // the tone passes, so a slope change is audible
+        rc::Params lp8 = lp2; lp8.lpfOrder = 8;
+        rc::Params hp; hp.hpfHz = 3000; hp.hpfOrder = 4;
+        const double on = worstStep (off, lp), offAgain = worstStep (lp, off), jump = worstStep (lp, lpHi),
+                     slope = worstStep (lp2, lp8), hpOn = worstStep (off, hp);
+        const double worst = std::max ({ on, offAgain, jump, slope, hpOn });
+        check (worst < 1.2, fmt ("largest step / tone's step: LPF on %.2f, off %.2f, 300 Hz -> 8 kHz %.2f", on, offAgain, jump)
+                            + fmt (", 1.5 kHz 12 -> 48 dB/oct %.2f, HPF 3 kHz on %.2f (expect < 1.2)", slope, hpOn));
     }
 
     std::puts ("\n== 10. Peak safety limiter ==");

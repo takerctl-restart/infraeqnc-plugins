@@ -1,4 +1,4 @@
-project(WideChorus VERSION 0.1.0 LANGUAGES C CXX)
+project(WideChorus VERSION 0.1.1 LANGUAGES C CXX)
 
 juce_add_plugin(WideChorus
     COMPANY_NAME                "infraeqnc"

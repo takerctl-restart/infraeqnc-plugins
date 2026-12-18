@@ -75,6 +75,10 @@ WideChorusProcessor::WideChorusProcessor()
     p.delay     = apvts.getRawParameterValue ("delay");
     p.mix       = apvts.getRawParameterValue ("mix");
     p.output    = apvts.getRawParameterValue ("output");
+
+    // Hosts may ask for the latency before prepareToPlay; report the value at 48 kHz until then
+    engine.prepare (48000.0);
+    setLatencySamples (engine.getLatency());
 }
 
 bool WideChorusProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

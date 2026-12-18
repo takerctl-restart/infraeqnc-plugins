@@ -1,4 +1,4 @@
-project(RelativeComp VERSION 0.1.0 LANGUAGES C CXX)
+project(RelativeComp VERSION 0.1.1 LANGUAGES C CXX)
 
 juce_add_plugin(RelativeComp
     COMPANY_NAME                "infraeqnc"
