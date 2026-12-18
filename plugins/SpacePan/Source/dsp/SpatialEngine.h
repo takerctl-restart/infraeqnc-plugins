@@ -86,9 +86,14 @@ public:
                  float* earlyL, float* earlyR, int n);
 
 private:
+    // The direct sound's delays glide (only the head's time difference moves them). A reflection's delay
+    // never glides: a new value is reached by a short crossfade from the old one, so moving the source
+    // does not bend the pitch of the reflections; between fades the delay holds still.
     struct Ear
     {
         double delay = 0, delayStep = 0;
+        double delayTo = 0;  // reflections: the latest target, taken up by the next crossfade
+        double fadeTo = 0;   // reflections: the delay the running crossfade goes to
         double delayHigh = 0, delayHighStep = 0;
         float gain = 0, gainStep = 0;
         ShelfCoeffs shelf;
@@ -102,6 +107,9 @@ private:
 
     double fs = 48000.0;
     bool snap = true;
+    int fadeLen = 960, holdLen = 2880;
+    int fadePos = -1, holdLeft = 0;   // the reflections' shared crossfade (-1 = none) and the hold after it
+    bool reflectionsMoved = false;
     DelayLine line;
     // Band-split copies of the input for the direct sound.
     double crossoverHz = 1500.0;

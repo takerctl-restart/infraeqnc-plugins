@@ -10,12 +10,15 @@
 //    direct sound,
 //  - Room 2.5k cuts the room sound at 2.5 kHz and leaves the direct sound alone,
 //  - automation and odd block sizes stay finite, and moving the pan or the
-//    ITD Band does not click.
+//    ITD Band does not click,
+//  - moving the distance does not bend the pitch of the room sound.
 //
 // Run with --render <folder> to also write listening examples as WAV files.
 
 #include "SpatialEngine.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <complex>
@@ -657,6 +660,51 @@ void render(const std::string& dir)
                  }), fs);
 }
 
+// Moving the source by automation must not bend the pitch of the room sound (no Doppler).
+// A 1 kHz tone, room sound only, distance gliding 1.5 m -> 15 m over one second.
+void testDistanceMoveKeepsPitch()
+{
+    const double fs = 48000.0;
+    const size_t n = (size_t) (2.0 * fs);
+    std::vector<float> in(n);
+    for (size_t i = 0; i < n; ++i)
+        in[i] = (float) (0.25 * std::sin(2.0 * kPi * 1000.0 * (double) i / fs));
+    Params p;
+    p.mix = 1.0;
+    p.earlyDb = 0.0;
+    p.lateDb = -120.0;
+    SpatialEngine eng;
+    eng.prepare(fs);
+    std::vector<float> l(n), r(n);
+    const int block = 256;
+    for (size_t pos = 0; pos < n; pos += block)
+    {
+        const double t = (double) pos / fs;
+        const double u = std::clamp(t - 0.5, 0.0, 1.0);
+        p.distance = 1.5 * std::pow(10.0, u);
+        eng.setParams(p);
+        const int len = (int) std::min((size_t) block, n - pos);
+        eng.process(in.data() + pos, nullptr, l.data() + pos, r.data() + pos, len);
+    }
+    // Pitch heard: the median of the cycle-by-cycle frequency (upward zero crossings) while it moves.
+    // A gliding delay shifts it for the whole move; short crossfades only touch a few cycles.
+    std::vector<double> freqs;
+    double lastCross = -1.0;
+    for (size_t i = (size_t) (0.6 * fs); i < (size_t) (1.5 * fs); ++i)
+        if (l[i - 1] < 0.0f && l[i] >= 0.0f)
+        {
+            const double cross = (double) (i - 1) + (double) l[i - 1] / (double) (l[i - 1] - l[i]);
+            if (lastCross >= 0.0)
+                freqs.push_back(fs / (cross - lastCross));
+            lastCross = cross;
+        }
+    std::sort(freqs.begin(), freqs.end());
+    const double median = freqs.empty() ? 0.0 : freqs[freqs.size() / 2];
+    const double worst = std::abs(median - 1000.0);
+    check(worst <= 1.0, "moving the distance keeps the room sound's pitch",
+          fmt("pitch while moving %.1f Hz (expect 1000 within 1)", median));
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -673,6 +721,7 @@ int main(int argc, char** argv)
     testPanJumpHasNoClick();
     testItdBandChangeHasNoClick();
     testRoomPresence();
+    testDistanceMoveKeepsPitch();
 
     if (argc >= 3 && std::strcmp(argv[1], "--render") == 0)
         render(argv[2]);

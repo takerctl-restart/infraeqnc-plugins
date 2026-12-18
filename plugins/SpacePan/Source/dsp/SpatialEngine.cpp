@@ -6,6 +6,14 @@ namespace {
 
 constexpr double kMaxReflectionSeconds = 0.75;
 constexpr double kParamGlideSeconds = 0.03;
+// A reflection moves to a new delay by a crossfade of this length (no pitch bend)
+constexpr double kReflectionFadeSeconds = 0.02;
+// Smaller delay changes than this (in samples) wait for the next crossfade
+constexpr double kReflectionMoveSamples = 0.25;
+// After a crossfade the reflections hold their delays this long. Fading again at once would walk the
+// phase as steadily as a gliding delay and bend the pitch the same way; holding keeps the pitch exact
+// between the short fades. All reflections of a source fade together, so the holds line up.
+constexpr double kReflectionHoldSeconds = 0.06;
 constexpr double kReverbHighPassHz = 100.0;
 // Walls absorb high frequencies: 6 dB/oct roll-off from these frequencies
 // for reflections off one wall and off two walls.
@@ -150,6 +158,8 @@ double computeTaps(const Room& room, double lateralDeg, double distance, double 
 void SourceRenderer::prepare(double sampleRate, int maxDelaySamples)
 {
     fs = sampleRate;
+    fadeLen = std::max(1, (int) std::lround(kReflectionFadeSeconds * fs));
+    holdLen = (int) std::lround(kReflectionHoldSeconds * fs);
     line.prepare(maxDelaySamples);
     // The direct sound only needs the head delays.
     const int directMax = (int) std::ceil(4.0 * kHeadRadius / kSpeedOfSound * fs) + 16;
@@ -202,13 +212,31 @@ void SourceRenderer::setTargets(const std::array<TapTarget, kNumTaps>& targets, 
             }
             else
             {
-                ear.delayStep = (tt.delay[e] - ear.delay) / n;
-                ear.delayHighStep = (tt.delayHigh[e] - ear.delayHigh) / n;
                 ear.gainStep = (tt.gain[e] - ear.gain) / (float) n;
+                if (t == 0)
+                {
+                    ear.delayStep = (tt.delay[e] - ear.delay) / n;
+                    ear.delayHighStep = (tt.delayHigh[e] - ear.delayHigh) / n;
+                }
+                else
+                {
+                    ear.delayTo = tt.delay[e];   // taken up by the next crossfade
+                    if (std::abs(ear.delayTo - ear.delay) > kReflectionMoveSamples)
+                        reflectionsMoved = true;
+                }
             }
             ear.shelf = ShelfCoeffs::make(tt.alpha[e], fs);
             ear.lpA = lpA;
         }
+    }
+    if (snap)
+    {
+        for (int t = 1; t < kNumTaps; ++t)
+            for (auto& ear : taps[(size_t) t].ear)
+                ear.delayTo = ear.fadeTo = ear.delay;
+        fadePos = -1;
+        holdLeft = 0;
+        reflectionsMoved = false;
     }
     snap = false;
 }
@@ -224,14 +252,31 @@ void SourceRenderer::process(const float* in, float inGain, float* directL, floa
         split.process(x0, lo, hi);
         lowLine.write(lo);
         highLine.write(hi);
+        if (fadePos < 0 && holdLeft <= 0 && reflectionsMoved)
+        {
+            fadePos = 0;
+            reflectionsMoved = false;
+            for (int t = 1; t < kNumTaps; ++t)
+                for (auto& ear : taps[(size_t) t].ear)
+                    ear.fadeTo = ear.delayTo;
+        }
+        const float w = fadePos < 0 ? 0.0f : (float) fadePos / (float) fadeLen;
         for (int t = 0; t < kNumTaps; ++t)
         {
             float* outs[2] = { t == 0 ? directL : earlyL, t == 0 ? directR : earlyR };
             for (int e = 0; e < 2; ++e)
             {
                 Ear& ear = taps[(size_t) t].ear[e];
-                const float x = t == 0 ? lowLine.readCubic(ear.delay) + highLine.readCubic(ear.delayHigh)
-                                       : line.readCubic(ear.delay);
+                float x;
+                if (t == 0)
+                    x = lowLine.readCubic(ear.delay) + highLine.readCubic(ear.delayHigh);
+                else if (fadePos < 0 || ear.fadeTo == ear.delay)
+                    x = line.readCubic(ear.delay);
+                else
+                {
+                    const float from = line.readCubic(ear.delay), to = line.readCubic(ear.fadeTo);
+                    x = from + w * (to - from);
+                }
                 ear.delayHigh += ear.delayHighStep;
                 const float y = ear.shelf.b0 * x + ear.shelf.b1 * ear.x1 - ear.shelf.a1 * ear.y1;
                 ear.x1 = x;
@@ -242,6 +287,16 @@ void SourceRenderer::process(const float* in, float inGain, float* directL, floa
                 ear.gain += ear.gainStep;
             }
         }
+        if (fadePos >= 0 && ++fadePos >= fadeLen)
+        {
+            for (int t = 1; t < kNumTaps; ++t)
+                for (auto& ear : taps[(size_t) t].ear)
+                    ear.delay = ear.fadeTo;
+            fadePos = -1;
+            holdLeft = holdLen;
+        }
+        else if (holdLeft > 0)
+            --holdLeft;
     }
 }
 
