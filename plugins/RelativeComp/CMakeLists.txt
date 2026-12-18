@@ -51,3 +51,4 @@ add_test(NAME RelativeCompTests COMMAND RelativeCompTests)
 
 # What a host sees: latency before prepareToPlay, reset, saved state
 infraeqnc_host_tests(RelativeComp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+infraeqnc_all_tests(RelativeComp RelativeCompTests RelativeCompHostTests)

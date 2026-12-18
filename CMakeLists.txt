@@ -28,15 +28,14 @@ include(cmake/Vst3Package.cmake)
 include(cmake/HostTests.cmake)
 
 enable_testing()
+# Builds every test program (tests.yml); <Name>AllTests builds one plugin's (release.yml)
+add_custom_target(AllTests)
+add_dependencies(AllTests ValueEntryTests)
 
 add_subdirectory(plugins/WideChorus)
 add_subdirectory(plugins/RelativeComp)
 add_subdirectory(plugins/FineTune)
 
 # Shared code: typing a value (shared/infraeqnc/ValueEntry.h), checked against the same cases as the demo's JavaScript
-juce_add_console_app(ValueEntryTests PRODUCT_NAME "ValueEntryTests" VERSION 1.0.0)
-target_sources(ValueEntryTests PRIVATE shared/Tests/ValueEntryTests.cpp)
-target_include_directories(ValueEntryTests PRIVATE shared)
-target_compile_definitions(ValueEntryTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-target_link_libraries(ValueEntryTests PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+infraeqnc_juce_test(ValueEntryTests shared/Tests/ValueEntryTests.cpp)
 add_test(NAME ValueEntryTests COMMAND ValueEntryTests "${CMAKE_CURRENT_SOURCE_DIR}/shared/Tests/value-text-cases.json")

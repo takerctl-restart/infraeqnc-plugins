@@ -62,18 +62,14 @@ jobs:
           NAME: ${{ steps.plugin.outputs.name }}
         run: |
           cmake -S . -B build -A x64
-          cmake --build build --config Release --parallel --target "${NAME}_VST3" ValueEntryTests
-          # The plugin's own tests (FineTuneTests, FineTuneStateTests, ...)
-          for t in $(ctest --test-dir build -C Release -N | sed -nE "s/.*Test +#[0-9]+: (${NAME}[A-Za-z]*).*/\1/p"); do
-            cmake --build build --config Release --parallel --target "$t"
-          done
+          cmake --build build --config Release --parallel --target "${NAME}_VST3" ValueEntryTests "${NAME}AllTests"
 
       - name: Tests
         env:
           NAME: ${{ steps.plugin.outputs.name }}
         # Two runs, so a plugin whose tests are missing or misnamed fails here instead of passing on the shared ones
         run: |
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^${NAME}[A-Za-z]*$"
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel 4 -R "^${NAME}[A-Za-z]*$"
           ctest --test-dir build -C Release --output-on-failure --no-tests=error -R "^ValueEntryTests$"
 
       - name: pluginval

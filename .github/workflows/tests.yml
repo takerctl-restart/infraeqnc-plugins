@@ -30,9 +30,7 @@ jobs:
       - name: Build the tests
         run: |
           cmake -S . -B build -A x64
-          tests="$(ctest --test-dir build -C Release -N | sed -nE 's/.*Test +#[0-9]+: ([A-Za-z]+).*/\1/p')"
-          [ -n "$tests" ] || { echo "No tests registered"; exit 1; }
-          cmake --build build --config Release --parallel --target $tests
+          cmake --build build --config Release --parallel --target AllTests
 
       - name: Run the tests
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel 4
