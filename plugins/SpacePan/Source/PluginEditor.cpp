@@ -12,11 +12,11 @@ constexpr int kNumSections = 4;
 // The last section's title is the Doppler switch itself
 const char* kSectionNames[kNumSections] = { "Source", "Room", "Levels", "" };
 const std::vector<KnobSpec> kSections[kNumSections] = {
-    { { ParamId::azimuth,  u8"音源の左右の向きです。-90° が真左、+90° が真右です。部屋の図の中で音源をドラッグしても動かせます" },
+    { { ParamId::azimuth,  u8"音源の左右の向きです" },
       { ParamId::distance, u8"聴き手から音源までの距離です。近いほど左右の耳の音量差が大きくなります" },
       { ParamId::width,    u8"ステレオの入力を二つの音源として左右に離す量です。100 % で左右に 45° ずつ離れます。モノラルの入力には効きません" },
       { ParamId::depth,    u8"頭の影による左右差の強さです。遠い側の耳の音を最大 6 dB 下げるので、スピーカーで聴いても左右が分かります" },
-      { ParamId::itdBand,  u8"この周波数より低い音に、左右の耳に届く時間差を付けます。右端の Full では全帯域に付けます" } },
+      { ParamId::itdBand,  u8"この周波数より低い音に、左右の耳に届く時間差を付けます" } },
     { { ParamId::roomSize,     u8"部屋の幅です。奥行きは幅の 1.3 倍、高さは 0.35 倍になります" },
       { ParamId::absorption,   u8"壁が音を吸う割合です。大きいほど残響が短くなります" },
       { ParamId::decay,        u8"残響の長さを、部屋の大きさと吸音から求めた長さに対する割合で変えます" },
@@ -185,7 +185,7 @@ SpacePanEditor::SpacePanEditor(SpacePanProcessor& p) : AudioProcessorEditor(&p),
             auto* prm = proc.state.getParameter(spec.id);
             k->slider.setDoubleClickReturnValue(true, prm->convertFrom0to1(prm->getDefaultValue()));
             k->slider.param = prm;
-            k->slider.setTooltip(U(spec.tip) + U(u8"。右クリックで数値を打ち込めます"));
+            k->slider.setTooltip(U(spec.tip));
             k->label.setText(std::strcmp(spec.id, ParamId::dopplerAmount) == 0 ? juce::String("Amount") : prm->getName(32),
                              juce::dontSendNotification);
             k->label.setFont(juce::FontOptions(13.0f));

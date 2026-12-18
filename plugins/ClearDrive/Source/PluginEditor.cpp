@@ -22,7 +22,7 @@ const std::vector<KnobSpec> kSections[3] = {
       { ParamId::hiCut,    u8"これより高い音を削ります。Cab を切っても効きます" },
       { ParamId::air,      u8"12 kHz より上を持ち上げます" } },
     { { ParamId::width,  u8"左右に広げる量です。0 % で左右は同じ音になります。どこまで上げても、モノラルにまとめた音は変わりません" },
-      { ParamId::gate,   u8"これより小さい音を消すゲートです。左端の Off では働きません" },
+      { ParamId::gate,   u8"これより小さい音を消すゲートです" },
       { ParamId::output, u8"出力の音量です" } },
 };
 
@@ -222,7 +222,7 @@ ClearDriveEditor::ClearDriveEditor(ClearDriveProcessor& p) : AudioProcessorEdito
             auto* prm = proc.state.getParameter(spec.id);
             k->slider.setDoubleClickReturnValue(true, prm->convertFrom0to1(prm->getDefaultValue()));
             k->slider.param = prm;
-            k->slider.setTooltip(U(spec.tip) + U(u8"。右クリックで数値を打ち込めます"));
+            k->slider.setTooltip(U(spec.tip));
             k->label.setText(prm->getName(32), juce::dontSendNotification);
             k->label.setFont(juce::FontOptions(13.0f));
             k->label.setJustificationType(juce::Justification::centred);
