@@ -40,8 +40,8 @@ const char* tipGain     = "この帯域の音量を足し引きします。ス�
 const char* tipMaxCut   = "下げる量の上限です。スペクトルの破線をドラッグしても変えられます";
 const char* tipMaxBoost = "Ride で持ち上げる量の上限です。スペクトルの上の破線をドラッグしても変えられます";
 const char* tipOn       = "この帯域の処理をオンにします";
-const char* tipMode     = "Comp は自分のトラックの音量だけで押さえます。Duck は Sidechain が大きいときに下げます。Ride は Sidechain との差を Target に保ちます";
-const char* tipBandMode = "Full は全体をまとめて処理します。3 Band は Low・Mid・High に分けて、帯域ごとに処理します";
+const char* tipModes[]     = { "自分のトラックの音量だけで押さえます", "Sidechain が大きいときに下げます", "Sidechain との音量差を保ちます" };
+const char* tipBandModes[] = { "全体をまとめて処理します", "Low・Mid・High に分けて、帯域ごとに処理します" };
 const char* tipLevel    = "自分のトラック（白）と Sidechain（桃色）の音量です。印をドラッグすると Threshold や Floor を変えられます";
 const char* tipDiff     = "自分のトラックと Sidechain の音量差です。印をドラッグすると Duck Thr や Target を変えられます";
 const char* tipOutput   = "出力の音量です";
@@ -162,6 +162,13 @@ void Segmented::paint (juce::Graphics& g)
         g.setColour ((sel ? well : dimText).withAlpha (alpha));
         g.drawText (labels[i], seg, juce::Justification::centred);
     }
+}
+
+juce::String Segmented::getTooltip()
+{
+    if (tips.isEmpty()) return SettableTooltipClient::getTooltip();
+    const int i = juce::jlimit (0, labels.size() - 1, getMouseXYRelative().x * labels.size() / juce::jmax (1, getWidth()));
+    return tips[i];
 }
 
 void Segmented::mouseDown (const juce::MouseEvent& e)
@@ -1004,7 +1011,7 @@ BandColumn::BandColumn (RelativeCompProcessor& p, int setIndex)
     addAndMakeVisible (onButton);
     onAtt = std::make_unique<ButtonAtt> (proc.apvts, pre + "on", onButton);
     modeSel.setAccent (colour);
-    modeSel.setTooltip (u8 (tipMode));
+    modeSel.setTips ({ u8 (tipModes[0]), u8 (tipModes[1]), u8 (tipModes[2]) });
     onButton.setTooltip (u8 (tipOn));
     levelMeter.setTooltip (tipWithTyping (tipLevel));
     diffMeter.setTooltip (tipWithTyping (tipDiff));
@@ -1239,7 +1246,7 @@ RelativeCompEditor::RelativeCompEditor (RelativeCompProcessor& p)
     setLookAndFeel (&lnf);
     auto& apvts = proc.apvts;
     addChildComponent (valueEntry);
-    bandMode.setTooltip (u8 (tipBandMode));
+    bandMode.setTips ({ u8 (tipBandModes[0]), u8 (tipBandModes[1]) });
 
     addAndMakeVisible (spectrum);
     addAndMakeVisible (outputStrip);

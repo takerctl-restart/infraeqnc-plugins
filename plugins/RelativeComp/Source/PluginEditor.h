@@ -23,6 +23,8 @@ class Segmented final : public juce::Component, public juce::SettableTooltipClie
 public:
     Segmented (juce::RangedAudioParameter&, juce::StringArray labels);
     void setAccent (juce::Colour c) { accent = c; repaint(); }
+    void setTips (juce::StringArray t) { tips = std::move (t); }   // one tip per button, shown for the button under the pointer
+    juce::String getTooltip() override;
     int getIndex() const;
     void refresh();
     void paint (juce::Graphics&) override;
@@ -31,7 +33,7 @@ public:
 
 private:
     juce::RangedAudioParameter& param;
-    juce::StringArray labels;
+    juce::StringArray labels, tips;
     juce::Colour accent;
     int shown = -1;
 };

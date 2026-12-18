@@ -30,8 +30,8 @@ const TIP = {
   maxCut: '下げる量の上限です。スペクトルの破線をドラッグしても変えられます',
   maxBoost: 'Ride で持ち上げる量の上限です。スペクトルの上の破線をドラッグしても変えられます',
   on: 'この帯域の処理をオンにします',
-  mode: 'Comp は自分のトラックの音量だけで押さえます。Duck は Sidechain が大きいときに下げます。Ride は Sidechain との差を Target に保ちます',
-  bandMode: 'Full は全体をまとめて処理します。3 Band は Low・Mid・High に分けて、帯域ごとに処理します',
+  mode: ['自分のトラックの音量だけで押さえます', 'Sidechain が大きいときに下げます', 'Sidechain との音量差を保ちます'],
+  bandMode: ['全体をまとめて処理します', 'Low・Mid・High に分けて、帯域ごとに処理します'],
   level: '自分のトラック（白）と Sidechain（桃色）の音量です。印をドラッグすると Threshold や Floor を変えられます',
   diff: '自分のトラックと Sidechain の音量差です。印をドラッグすると Duck Thr や Target を変えられます',
   output: '出力の音量です',
@@ -114,12 +114,13 @@ export function mount(api) {
     return { el: b, sync() { b.setAttribute('aria-pressed', String(val(id) > 0.5)); } };
   }
 
-  function segmented(parent, id, labels, accent, tip) {
+  // tips: one per button
+  function segmented(parent, id, labels, accent, tips) {
     const s = make('rc-seg', parent);
-    if (tip) s.title = tip;
     s.addEventListener('contextmenu', (e) => api.valueEntry(e, P(bound), update));
     const btns = labels.map((t, k) => {
       const b = make('', s, 'button'); b.type = 'button'; b.textContent = t;
+      if (tips && tips[k]) b.title = tips[k];
       b.addEventListener('click', () => { if (!s.classList.contains('is-disabled')) set(id, k); });
       return b;
     });
