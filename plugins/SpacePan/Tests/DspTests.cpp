@@ -227,6 +227,38 @@ void testMonoSum()
         const double r = monoRipple(0, 1.0, xover);
         check(r < 0.5, "mono sum of a centred source is flat", modeName(xover) + fmt(": %.3f dB", r));
     }
+
+    // Limiting the ITD to low frequencies is what keeps an off-centre source from combing in mono
+    const double full = monoRipple(30, 0.6, 0.0), limited = monoRipple(30, 0.6, 1000.0);
+    check(limited < 0.5 * full, "ITD Band reduces mono combing off centre",
+          fmt("30 deg, depth 0.6: %.1f dB below 1000 Hz vs %.1f dB at all frequencies (limit half)", limited, full));
+}
+
+// The latency reported to the host is where the direct sound of a centred source actually arrives
+void testLatencyIsReal()
+{
+    bool ok = true;
+    std::string detail;
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+        for (bool doppler : { false, true })
+        {
+            Params p = dryOnly(0, 0.6);
+            p.doppler = doppler;
+            SpatialEngine eng;
+            eng.prepare(fs);
+            eng.setParams(p);
+            const size_t n = (size_t) eng.latencySamples() + 4096;
+            std::vector<float> in(n, 0.0f), l(n), r(n);
+            in[0] = 1.0f;
+            for (size_t pos = 0; pos < n; pos += 256)
+                eng.process(in.data() + pos, nullptr, l.data() + pos, r.data() + pos, (int) std::min<size_t>(256, n - pos));
+            size_t peak = 0;
+            for (size_t i = 1; i < n; ++i)
+                if (std::abs(l[i]) > std::abs(l[peak])) peak = i;
+            ok = ok && (int) peak == eng.latencySamples();
+            detail += fmt(" %.0f kHz", fs / 1000) + (doppler ? " on " : " off ") + fmt("%.0f/%.0f", (double) peak, eng.latencySamples());
+        }
+    check(ok, "reported latency matches the direct sound", "peak/reported:" + detail);
 }
 
 void testMonoOnStereoTrack()
@@ -422,6 +454,14 @@ void testAutomationIsSafe()
             p.roomSize = 3 * std::pow(40 / 3.0, u(rng));
             p.absorption = 0.05 + 0.9 * u(rng);
             p.decay = 0.5 + 1.5 * u(rng);
+            p.directDb = -48 + 54 * u(rng);
+            p.earlyDb = -48 + 54 * u(rng);
+            p.lateDb = -48 + 54 * u(rng);
+            p.roomPresenceDb = -12 + 12 * u(rng);
+            p.itdFullBand = u(rng) > 0.5;
+            p.itdCrossoverHz = 500 + 3500 * u(rng);
+            p.doppler = u(rng) > 0.7;
+            p.dopplerAmount = kDopplerMaxAmount * u(rng);
             p.mix = u(rng);
             eng.setParams(p);
             const int n = 1 + (int) (u(rng) * 1000);
@@ -846,6 +886,7 @@ int main(int argc, char** argv)
     testFarEarStaysAudible();
     testMirrorSymmetry();
     testMonoSum();
+    testLatencyIsReal();
     testMonoOnStereoTrack();
     testLateReverb();
     testEarlyReflectionsFollowSource();

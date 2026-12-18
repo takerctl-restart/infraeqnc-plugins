@@ -14,8 +14,10 @@
 //  - Lead Boost lifts its centre by 1.5 times its value when nothing clips,
 //    and by at least 8 dB of +12 dB at Gain 36 dB,
 //  - Width never changes left plus right, so the mono sum below 150 Hz stays
-//    within 0.5 dB, and Width 0 gives identical channels,
-//  - the gate silences noise below its threshold,
+//    within 0.5 dB, Width 0 gives identical channels and Width 100 % pulls
+//    them apart (correlation below 0.9),
+//  - the gate silences noise below its threshold, lets a played note through
+//    unchanged, and opens without a click when it is turned off while closed,
 //  - random automation stays finite.
 //
 // Every measurement uses tones on exact FFT bins and a rectangular window over
@@ -542,7 +544,8 @@ void testWidth()
     }
     const double corr = num / std::sqrt(da * db);
     check(std::abs(diffDb) <= 0.5, "mono sum below 150 Hz at Width 100 %",
-          fmt("level change %+.3f dB; left-right correlation %.2f", diffDb, corr));
+          fmt("level change %+.3f dB", diffDb));
+    check(corr < 0.9, "Width 100 % spreads left and right apart", fmt("left-right correlation %.2f (limit 0.9)", corr));
 }
 
 void testGate()
@@ -558,6 +561,44 @@ void testGate()
     check(20.0 * std::log10(yOn + 1e-20) < -100.0, "gate silences noise",
           fmt("-70 dBFS noise: %.1f dBFS with Gate -50 dB, %.1f dBFS with the gate off",
               20.0 * std::log10(yOn + 1e-20), 20.0 * std::log10(yOff + 1e-20)));
+
+    // A note well above the threshold passes as if there were no gate
+    const auto di = guitarDi();
+    const double pOn = rms(run(on, di).l, 4800), pOff = rms(run(off, di).l, 4800);
+    const double passDb = 20.0 * std::log10(pOn / pOff);
+    check(std::abs(passDb) < 0.5, "gate lets a played note through", fmt("level with Gate -50 dB vs off: %+.2f dB", passDb));
+
+    // Turning the gate off while it is closed opens it smoothly: a quiet 1 kHz tone below the threshold,
+    // Gate -30 dB, then Off. High-passed output around the switch vs the steady tone after it.
+    {
+        const size_t n = (size_t) kFs, sw = n / 2;
+        std::vector<float> x(n), l(n), r(n);
+        for (size_t i = 0; i < n; ++i)
+            x[i] = (float) (0.01 * std::sin(2.0 * kPi * 1000.0 * (double) i / kFs)); // -40 dBFS
+        Params closed, open;
+        closed.gainDb = open.gainDb = 0.0;
+        closed.gateDb = -30.0;
+        DriveEngine eng;
+        eng.prepare(kFs);
+        for (size_t pos = 0; pos < n; pos += 64)
+        {
+            eng.setParams(pos < sw ? closed : open);
+            eng.process(x.data() + pos, nullptr, l.data() + pos, r.data() + pos, (int) std::min<size_t>(64, n - pos));
+        }
+        Biquad h1, h2;
+        h1.setHighPass(6000.0, kFs);
+        h2.setHighPass(6000.0, kFs);
+        double around = 0.0, steady = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double y = std::abs(h2.process(h1.process(l[i])));
+            if (i >= sw && i < sw + 960) around = std::max(around, y);
+            if (i >= sw + 4800 && i < sw + 14400) steady = std::max(steady, y);
+        }
+        const double ratio = around / std::max(steady, 1e-12);
+        check(ratio < 3.0, "turning a closed gate off has no click",
+              fmt("high-passed peak around the switch %.1fx the steady tone's (limit 3)", ratio));
+    }
 }
 
 void testRandom()
