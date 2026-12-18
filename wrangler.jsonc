@@ -8,9 +8,8 @@
   },
   // https://plugins.infraeqnc.workers.dev
   "workers_dev": true,
-  // The public address. Turned on when the repository goes public: a custom domain is outside the
-  // Cloudflare Access rule for *.infraeqnc.workers.dev, so attaching it makes the site public at once.
-  // "routes": [{ "pattern": "plugin.infraeqnc.com", "custom_domain": true }],
+  // The public address (a custom domain: outside the Cloudflare Access rule for *.infraeqnc.workers.dev)
+  "routes": [{ "pattern": "plugin.infraeqnc.com", "custom_domain": true }],
   // Per-branch previews (<branch>-plugins.infraeqnc.workers.dev), kept behind Cloudflare Access
   "preview_urls": true,
   // Settings for `wrangler preview` (assets and compatibility stay at the top level)
