@@ -65,7 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLay
                                    NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f, percent()));
     layout.add(std::make_unique<AudioParameterBool>(ParameterID { ParamId::doppler, 1 }, "Doppler", false));
     layout.add(std::make_unique<P>(ParameterID { ParamId::dopplerAmount, 1 }, "Doppler Amount",
-                                   NormalisableRange<float>(0.0f, (float) space::kDopplerMaxAmount, 0.01f), 1.0f, percent()));
+                                   NormalisableRange<float>(0.0f, (float) space::kDopplerMaxAmount, 0.01f), 0.5f, percent()));
     return layout;
 }
 
