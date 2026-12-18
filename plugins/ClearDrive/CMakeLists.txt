@@ -48,7 +48,12 @@ target_link_libraries(ClearDrive
 # DSP tests. With --render <folder> they also write listening examples as WAV files
 add_executable(ClearDriveTests Tests/DspTests.cpp)
 target_link_libraries(ClearDriveTests PRIVATE drive_dsp)
-add_test(NAME ClearDriveTests COMMAND ClearDriveTests)
+# The slow tests run as their own processes, so they run side by side (testpar, ctest -j);
+# the last entry runs every other test, so a new one is never left out
+add_test(NAME ClearDriveTestsStereo COMMAND ClearDriveTests StereoInPlaceAndRates)
+add_test(NAME ClearDriveTestsGate COMMAND ClearDriveTests Width Gate)
+add_test(NAME ClearDriveTestsTone COMMAND ClearDriveTests Fizz Lead Imd)
+add_test(NAME ClearDriveTestsRest COMMAND ClearDriveTests --except StereoInPlaceAndRates Width Gate Fizz Lead Imd)
 
 # Offscreen screenshot tool for checking the editor layout (not built by default)
 juce_add_console_app(ClearDriveShot PRODUCT_NAME "ClearDriveShot")
@@ -60,3 +65,4 @@ target_link_libraries(ClearDriveShot PRIVATE drive_dsp juce::juce_audio_utils ju
 
 # What a host sees: latency before prepareToPlay, reset, saved state
 infraeqnc_host_tests(ClearDrive Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PresetManager.cpp LIBS drive_dsp)
+infraeqnc_all_tests(ClearDrive ClearDriveTests ClearDriveHostTests)

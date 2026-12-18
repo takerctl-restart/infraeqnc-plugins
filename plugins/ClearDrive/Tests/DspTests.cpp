@@ -794,19 +794,36 @@ void render(const std::string& dir)
 
 int main(int argc, char** argv)
 {
-    testEmphasis();
-    testOversampler();
-    testCab();
-    testThd();
-    testAliasing();
-    testImd();
-    testFizz();
-    testLead();
-    testWidth();
-    testGate();
-    testRandom();
-    testStereoInPlaceAndRates();
-    testCpu();
+    // Tests can run as separate processes, so the slow ones run side by side: name them to run only those, or give
+    // --except and names to run all the others (so a new test is never left out). --render <folder> runs all.
+    const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
+    const std::pair<const char*, void (*)()> tests[] = {
+        { "Emphasis", testEmphasis },
+        { "Oversampler", testOversampler },
+        { "Cab", testCab },
+        { "Thd", testThd },
+        { "Aliasing", testAliasing },
+        { "Imd", testImd },
+        { "Fizz", testFizz },
+        { "Lead", testLead },
+        { "Width", testWidth },
+        { "Gate", testGate },
+        { "Random", testRandom },
+        { "StereoInPlaceAndRates", testStereoInPlaceAndRates },
+        { "Cpu", testCpu },
+    };
+    for (const auto& [name, fn] : tests)
+    {
+        bool named = false;
+        for (int k = except ? 2 : 1; k < argc; ++k)
+            named = named || std::strcmp(argv[k], name) == 0;
+        const bool all = argc < 2 || std::strcmp(argv[1], "--render") == 0;
+        if (!(all || (except ? !named : named)))
+            continue;
+        const auto t0 = std::chrono::steady_clock::now();
+        fn();
+        std::printf("       (%s: %.1f s)\n", name, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
     if (argc >= 3 && std::strcmp(argv[1], "--render") == 0)
         render(argv[2]);
     std::printf(failures == 0 ? "ALL PASSED (0 failed)\n" : "FAILED (%d failed)\n", failures);

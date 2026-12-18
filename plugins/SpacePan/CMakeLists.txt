@@ -49,7 +49,10 @@ target_link_libraries(SpacePan
 # DSP tests. With --render <folder> they also write listening examples as WAV files
 add_executable(SpacePanTests Tests/DspTests.cpp)
 target_link_libraries(SpacePanTests PRIVATE space_dsp)
-add_test(NAME SpacePanTests COMMAND SpacePanTests)
+# The slow test runs as its own process, so it runs side by side with the rest (testpar, ctest -j);
+# the last entry runs every other test, so a new one is never left out
+add_test(NAME SpacePanTestsReverb COMMAND SpacePanTests LateReverb)
+add_test(NAME SpacePanTestsRest COMMAND SpacePanTests --except LateReverb)
 
 # Offscreen screenshot tool for checking the editor layout (not built by default)
 juce_add_console_app(SpacePanShot PRODUCT_NAME "SpacePanShot")
@@ -61,3 +64,4 @@ target_link_libraries(SpacePanShot PRIVATE space_dsp juce::juce_audio_utils juce
 
 # What a host sees: latency before prepareToPlay, reset, saved state
 infraeqnc_host_tests(SpacePan Source/PluginProcessor.cpp Source/PluginEditor.cpp LIBS space_dsp)
+infraeqnc_all_tests(SpacePan SpacePanTests SpacePanHostTests)

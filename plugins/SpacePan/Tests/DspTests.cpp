@@ -25,6 +25,8 @@
 #include <cstdint>
 #include <complex>
 #include <cstring>
+#include <chrono>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -879,32 +881,37 @@ void testDoppler()
 int main(int argc, char** argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    // Tests can run as separate processes, so the slow ones run side by side: name them to run only those, or give
+    // --except and names to run all the others (so a new test is never left out). --render <folder> runs all.
+    const std::pair<const char*, std::function<void()>> tests[] = {
+        { "CentreIsFlat", [] { for (double fs : { 44100.0, 48000.0, 96000.0 }) { std::printf("       -- %s at %.0f Hz\n", "CentreIsFlat", fs); testCentreIsFlat(fs); } } },
+        { "FarEar", [] { for (double fs : { 44100.0, 48000.0, 96000.0 }) { std::printf("       -- %s at %.0f Hz\n", "FarEarStaysAudible", fs); testFarEarStaysAudible(fs); } } },
+        { "MirrorSymmetry", testMirrorSymmetry },
+        { "MonoSum", testMonoSum },
+        { "Latency", testLatencyIsReal },
+        { "MonoOnStereoTrack", testMonoOnStereoTrack },
+        { "LateReverb", [] { for (double fs : { 44100.0, 48000.0, 96000.0 }) { std::printf("       -- %s at %.0f Hz\n", "LateReverb", fs); testLateReverb(fs); } } },
+        { "EarlyReflections", testEarlyReflectionsFollowSource },
+        { "Automation", testAutomationIsSafe },
+        { "PanJump", testPanJumpHasNoClick },
+        { "ItdBandChange", testItdBandChangeHasNoClick },
+        { "RoomPresence", testRoomPresence },
+        { "DistanceMove", testDistanceMoveKeepsPitch },
+        { "Doppler", testDoppler },
+    };
+    const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
+    for (const auto& [name, fn] : tests)
     {
-        std::printf("       -- CentreIsFlat at %.0f Hz\n", fs);
-        testCentreIsFlat(fs);
+        bool named = false;
+        for (int k = except ? 2 : 1; k < argc; ++k)
+            named = named || std::strcmp(argv[k], name) == 0;
+        const bool all = argc < 2 || std::strcmp(argv[1], "--render") == 0;
+        if (!(all || (except ? !named : named)))
+            continue;
+        const auto t0 = std::chrono::steady_clock::now();
+        fn();
+        std::printf("       (%s: %.1f s)\n", name, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     }
-    for (double fs : { 44100.0, 48000.0, 96000.0 })
-    {
-        std::printf("       -- FarEarStaysAudible at %.0f Hz\n", fs);
-        testFarEarStaysAudible(fs);
-    }
-    testMirrorSymmetry();
-    testMonoSum();
-    testLatencyIsReal();
-    testMonoOnStereoTrack();
-    for (double fs : { 44100.0, 48000.0, 96000.0 })
-    {
-        std::printf("       -- LateReverb at %.0f Hz\n", fs);
-        testLateReverb(fs);
-    }
-    testEarlyReflectionsFollowSource();
-    testAutomationIsSafe();
-    testPanJumpHasNoClick();
-    testItdBandChangeHasNoClick();
-    testRoomPresence();
-    testDistanceMoveKeepsPitch();
-    testDoppler();
 
     if (argc >= 3 && std::strcmp(argv[1], "--render") == 0)
         render(argv[2]);
