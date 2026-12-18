@@ -15,10 +15,10 @@ const juce::Colour accent  = ix::colour::lampOn;
 const juce::String tipRef      = U (u8"曲の基準にしたい A4 の高さです。440 Hz から離れたぶんだけ、音全体をずらします");
 const juce::String tipSteps    = U (u8"選んだ分割数で、何段ずらすかです（12 なら半音の数）");
 const juce::String tipFine     = U (u8"セント単位の微調整です");
-const juce::String tipDivision = U (u8"よく使う分割数です。1 オクターブを何等分するかを選びます。24 は四分音。切り替えると、今に近い高さの段に置き直します");
-const juce::String tipDivisionField = U (u8"1 オクターブを何等分するかです。1〜96 の好きな数にできます。ドラッグで変え、クリックで打ち込めます。切り替えると、今に近い高さの段に置き直します");
-const juce::String tipOctave   = U (u8"音程の目盛りです。白い線が半音、色の線が選んだ分割の段。ドラッグで段を選びます。下のバーかホイールで上下 2 オクターブまで動かせます。ダブルクリックで 0 に戻ります");
-const juce::String tipFineBar  = U (u8"いちばん近い半音からのずれ（セント）です。ドラッグで微調整、Shift で細かく動きます。ダブルクリックで 0 に戻ります");
+const juce::String tipDivision = U (u8"1 オクターブをその数に分割します");
+const juce::String tipDivisionField = U (u8"1 オクターブをその数に分割します");
+const juce::String tipOctave   = U (u8"白い線が半音、黄色い線が Division の目盛りです");
+const juce::String tipFineBar  = U (u8"半音を 100 分割した単位です");
 
 juce::RangedAudioParameter& param (FineTuneProcessor& p, const char* id) { return *p.apvts.getParameter (id); }
 
