@@ -4,6 +4,8 @@ project(SpacePan VERSION 0.1.0 LANGUAGES C CXX)
 add_library(space_dsp STATIC Source/dsp/SpatialEngine.cpp Source/dsp/FdnReverb.cpp)
 target_include_directories(space_dsp PUBLIC Source/dsp)
 if(MSVC)
+    # /fp:fast: the engine runs many filters per sample and does not rely on NaN or Inf checks (no isfinite);
+    # the demo's WebAssembly build of the same code still matches it within the equivalence check's limit
     target_compile_options(space_dsp PRIVATE /W4 /fp:fast)
 endif()
 
