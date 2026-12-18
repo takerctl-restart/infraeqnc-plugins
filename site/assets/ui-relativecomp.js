@@ -26,30 +26,30 @@ const TIP = {
   floor: '指定した音量よりも大きい音を変化させます',
   duckThr: 'Sidechain が自分のトラックよりこの値以上大きくなると下げ始めます',
   target: '保ちたい「自分のトラック − Sidechain」の音量差です',
-  gain: 'この帯域の音量を足し引きします。スペクトルの上で上下にドラッグしても変えられます',
-  maxCut: '下げる量の上限です。スペクトルの破線をドラッグしても変えられます',
-  maxBoost: 'Ride で持ち上げる量の上限です。スペクトルの上の破線をドラッグしても変えられます',
+  gain: 'この帯域の音量を足し引きします',
+  maxCut: '下げる量の上限です',
+  maxBoost: 'Ride で持ち上げる量の上限です',
   on: 'この帯域の処理をオンにします',
   mode: ['自分のトラックの音量だけで押さえます', 'Sidechain が大きいときに下げます', 'Sidechain との音量差を保ちます'],
   bandMode: ['全体をまとめて処理します', 'Low・Mid・High に分けて、帯域ごとに処理します'],
-  level: '自分のトラック（白）と Sidechain（桃色）の音量です。印をドラッグすると Threshold や Floor を変えられます',
-  diff: '自分のトラックと Sidechain の音量差です。印をドラッグすると Duck Thr や Target を変えられます',
+  level: '白い棒は自分のトラック、桃色の棒は Sidechain の音量です',
+  diff: '自分のトラックと Sidechain の音量差です',
   output: '出力の音量です',
-  divider: '帯域の分け目です。左右にドラッグして動かします',
-  hpf: 'ハイパスフィルターの周波数です。左右にドラッグして動かします。いちばん左で Off になります',
-  lpf: 'ローパスフィルターの周波数です。左右にドラッグして動かします。いちばん右で Off になります',
-  slope: 'フィルターの傾きです。棒の先を回すように動かすと Off と 6〜48 dB/oct を切り替えます',
-  spectrum: '白い線が自分のトラック、桃色の線が Sidechain のスペクトルです。太い線が音量の変化で、上下にドラッグするとその帯域の Gain を変えられます',
+  divider: '帯域の分け目です',
+  hpf: 'ハイパスフィルターの周波数です',
+  lpf: 'ローパスフィルターの周波数です',
+  slope: 'フィルターの効き具合です',
+  spectrum: '白い線は自分のトラック、桃色の線は Sidechain のスペクトルです。太い線は音量の変化です',
   link: 'Mid と High の設定を Low と共通にします。On とモードはバンドごとに選べます',
   lookahead: '5 ms 先読みして、立ち上がりも逃さず抑えます。音が 5 ms 遅れますが、DAW が補正します',
   weighting: 'Full の Ride で、耳の感じ方に近い重みで音量を測ります',
   limit: '出力のピークが Ceiling を超えないように抑えます。音が 1 ms 遅れますが、DAW が補正します',
-  ceiling: '出力の天井です。メーターの印をドラッグしても動かせます',
-  strip: '出力のピーク（白）とリミッターが下げた量（色）です。印をドラッグすると Ceiling を変えられます',
+  ceiling: '出力の天井です',
+  strip: '白い棒は出力のピーク、色の棒はリミッターが下げた量です',
 };
 
 export function mount(api) {
-  const { el, params, values, indexOf, setValue, format, toNorm, fromNorm, withTypeHint } = api;
+  const { el, params, values, indexOf, setValue, format, toNorm, fromNorm } = api;
   const css = getComputedStyle(document.documentElement);
   const col = (n) => css.getPropertyValue(n).trim();
   const C = {
@@ -165,7 +165,7 @@ export function mount(api) {
     input.addEventListener('blur', () => commit(true));
     return {
       el: f,
-      bind(newId, name, tip) { id = newId; nameEl.textContent = name; f.title = withTypeHint(tip); },
+      bind(newId, name, tip) { id = newId; nameEl.textContent = name; f.title = tip; },
       sync() { if (id) valueEl.textContent = text(id); },
     };
   }
@@ -173,7 +173,7 @@ export function mount(api) {
   // Horizontal meter with a draggable marker bound to a parameter
   function markerMeter(parent, lo, hi, centred, tip) {
     const m = make('rc-marker', parent);
-    m.title = withTypeHint(tip);
+    m.title = tip;
     const prep = canvasIn(m);
     let id = null, accent = C.text, shade = 'none', caption = '', va = -150, vb = -150, aOk = false, bOk = false, showB = false;
     const xFor = (db, w) => 1 + ((clamp(db, lo, hi) - lo) / (hi - lo)) * (w - 2);
@@ -224,7 +224,7 @@ export function mount(api) {
     const node = api.makeKnob(SETS[setIdx] + k.id);
     node.classList.add('rc-knob');
     node.querySelector('.knob-label').textContent = k.name;
-    node.title = withTypeHint(k.tip);
+    node.title = k.tip;
     node.style.setProperty('--arc', colour);
     parent.append(node);
     return node;
@@ -333,7 +333,7 @@ export function mount(api) {
   spec.addEventListener('pointermove', (e) => {
     if (grab.what !== 'none') return;
     const h = grabAt(local(e, spec));
-    spec.title = withTypeHint({ divider: TIP.divider, filter: h.index === 0 ? TIP.hpf : TIP.lpf, slope: TIP.slope, cut: TIP.maxCut, boost: TIP.maxBoost }[h.what] ?? TIP.spectrum);
+    spec.title = ({ divider: TIP.divider, filter: h.index === 0 ? TIP.hpf : TIP.lpf, slope: TIP.slope, cut: TIP.maxCut, boost: TIP.maxBoost }[h.what] ?? TIP.spectrum);
     spec.style.cursor = h.what === 'divider' || h.what === 'filter' ? 'ew-resize' : h.what === 'slope' ? 'grab' : h.what === 'none' ? 'default' : 'ns-resize';
   });
   drag(spec, {
@@ -490,7 +490,7 @@ export function mount(api) {
   const ceilingField = numberField(strip, C.band[0]);
   place(ceilingField.el, 0, 192, 58, 32);
   ceilingField.bind('ceiling', 'Ceiling', TIP.ceiling);
-  meterBox.title = withTypeHint(TIP.strip);
+  meterBox.title = TIP.strip;
   const limitBtn = lampButton(strip, 'Limit', 'limit', TIP.limit);
   place(limitBtn.el, 0, 228, 58, 22);
   const TOP = 6, BOTTOM = -36;
@@ -644,7 +644,7 @@ export function mount(api) {
   outLabel.textContent = 'Output';
   const outSlider = place(make('rc-hslider'), 714, 693, 126, 26);
   outSlider.setAttribute('role', 'slider'); outSlider.tabIndex = 0; outSlider.setAttribute('aria-label', 'Output');
-  outSlider.title = withTypeHint(TIP.output);
+  outSlider.title = TIP.output;
   outSlider.innerHTML = '<div class="rc-hs-track"><div class="rc-hs-fill"></div></div><div class="rc-hs-thumb"></div>';
   const outField = numberField(win, C.text);
   place(outField.el, 840, 693, 64, 26);

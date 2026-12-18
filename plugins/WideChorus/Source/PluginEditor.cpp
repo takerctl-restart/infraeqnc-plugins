@@ -68,7 +68,7 @@ void WideChorusEditor::setupKnob (Knob& k, const juce::String& paramId, const ju
     if (auto* prm = processor.apvts.getParameter (paramId))
         k.slider.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
     k.slider.param = processor.apvts.getParameter (paramId);
-    k.slider.setTooltip (U (tip) + U (u8"。右クリックで数値を打ち込めます"));
+    k.slider.setTooltip (U (tip));
 
     k.label.setText (name, juce::dontSendNotification);
     k.label.setFont (juce::FontOptions (13.0f));

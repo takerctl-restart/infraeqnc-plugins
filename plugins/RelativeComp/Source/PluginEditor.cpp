@@ -36,24 +36,22 @@ const char* tipThresh   = "自分のトラックの音量がこれを超える�
 const char* tipFloor    = "指定した音量よりも大きい音を変化させます";
 const char* tipDuckThr  = "Sidechain が自分のトラックよりこの値以上大きくなると下げ始めます";
 const char* tipTarget   = "保ちたい「自分のトラック − Sidechain」の音量差です";
-const char* tipGain     = "この帯域の音量を足し引きします。スペクトルの上で上下にドラッグしても変えられます";
-const char* tipMaxCut   = "下げる量の上限です。スペクトルの破線をドラッグしても変えられます";
-const char* tipMaxBoost = "Ride で持ち上げる量の上限です。スペクトルの上の破線をドラッグしても変えられます";
+const char* tipGain     = "この帯域の音量を足し引きします";
+const char* tipMaxCut   = "下げる量の上限です";
+const char* tipMaxBoost = "Ride で持ち上げる量の上限です";
 const char* tipOn       = "この帯域の処理をオンにします";
 const char* tipModes[]     = { "自分のトラックの音量だけで押さえます", "Sidechain が大きいときに下げます", "Sidechain との音量差を保ちます" };
 const char* tipBandModes[] = { "全体をまとめて処理します", "Low・Mid・High に分けて、帯域ごとに処理します" };
-const char* tipLevel    = "自分のトラック（白）と Sidechain（桃色）の音量です。印をドラッグすると Threshold や Floor を変えられます";
-const char* tipDiff     = "自分のトラックと Sidechain の音量差です。印をドラッグすると Duck Thr や Target を変えられます";
+const char* tipLevel    = "白い棒は自分のトラック、桃色の棒は Sidechain の音量です";
+const char* tipDiff     = "自分のトラックと Sidechain の音量差です";
 const char* tipOutput   = "出力の音量です";
-const char* tipDivider  = "帯域の分け目です。左右にドラッグして動かします";
-const char* tipHpf      = "ハイパスフィルターの周波数です。左右にドラッグして動かします。いちばん左で Off になります";
-const char* tipLpf      = "ローパスフィルターの周波数です。左右にドラッグして動かします。いちばん右で Off になります";
-const char* tipSlope    = "フィルターの傾きです。棒の先を回すように動かすと Off と 6〜48 dB/oct を切り替えます";
-const char* tipSpectrum = "白い線が自分のトラック、桃色の線が Sidechain のスペクトルです。太い線が音量の変化で、上下にドラッグするとその帯域の Gain を変えられます";
-const char* typeHint    = "右クリックで数値を打ち込めます";
+const char* tipDivider  = "帯域の分け目です";
+const char* tipHpf      = "ハイパスフィルターの周波数です";
+const char* tipLpf      = "ローパスフィルターの周波数です";
+const char* tipSlope    = "フィルターの効き具合です";
+const char* tipSpectrum = "白い線は自分のトラック、桃色の線は Sidechain のスペクトルです。太い線は音量の変化です";
 
-// A tooltip for something whose value can also be typed
-juce::String tipWithTyping (const char* tip) { return juce::String (juce::CharPointer_UTF8 (tip)) + juce::String (juce::CharPointer_UTF8 (u8"。")) + juce::String (juce::CharPointer_UTF8 (typeHint)); }
+juce::String tipText (const char* tip) { return juce::String (juce::CharPointer_UTF8 (tip)); }
 
 const std::vector<juce::String>& knobIdsFor (int mode)
 {
@@ -418,7 +416,7 @@ void KnobSet::create (juce::Component& parent, RelativeCompProcessor& proc, int 
         if (auto* prm = proc.apvts.getParameter (pre + d.id))
             k->slider.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
         k->slider.param = proc.apvts.getParameter (pre + d.id);
-        k->slider.setTooltip (tipWithTyping (d.tip));
+        k->slider.setTooltip (tipText (d.tip));
         knobs.push_back (std::move (k));
     }
 }
@@ -829,7 +827,7 @@ void SpectrumView::mouseMove (const juce::MouseEvent& e)
     const char* tip = h.what == Grab::divider ? tipDivider : h.what == Grab::filter ? (h.index == 0 ? tipHpf : tipLpf)
                     : h.what == Grab::slope ? tipSlope : h.what == Grab::cut ? tipMaxCut : h.what == Grab::boost ? tipMaxBoost
                     : tipSpectrum;
-    setTooltip (tipWithTyping (tip));
+    setTooltip (tipText (tip));
     setMouseCursor (h.what == Grab::divider || h.what == Grab::filter ? juce::MouseCursor::LeftRightResizeCursor
                     : h.what == Grab::slope ? juce::MouseCursor::DraggingHandCursor
                     : h.what == Grab::none  ? juce::MouseCursor::NormalCursor
@@ -905,8 +903,8 @@ OutputStrip::OutputStrip (RelativeCompProcessor& p) : proc (p), ceilingP (p.apvt
     addAndMakeVisible (limitButton);
     limitAtt = std::make_unique<ButtonAtt> (proc.apvts, "limit", limitButton);
     limitButton.setTooltip (u8 ("出力のピークが Ceiling を超えないように抑えます。音が 1 ms 遅れますが、DAW が補正します"));
-    setTooltip (tipWithTyping ("出力のピーク（白）とリミッターが下げた量（色）です。印をドラッグすると Ceiling を変えられます"));
-    ceilingField.bind (ceilingP, "Ceiling", tipWithTyping ("出力の天井です。メーターの印をドラッグしても動かせます"));
+    setTooltip (tipText ("白い棒は出力のピーク、色の棒はリミッターが下げた量です"));
+    ceilingField.bind (ceilingP, "Ceiling", tipText ("出力の天井です"));
     ceilingField.setAccent (bandColour[0]);
     addAndMakeVisible (ceilingField);
     setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
@@ -1013,8 +1011,8 @@ BandColumn::BandColumn (RelativeCompProcessor& p, int setIndex)
     modeSel.setAccent (colour);
     modeSel.setTips ({ u8 (tipModes[0]), u8 (tipModes[1]), u8 (tipModes[2]) });
     onButton.setTooltip (u8 (tipOn));
-    levelMeter.setTooltip (tipWithTyping (tipLevel));
-    diffMeter.setTooltip (tipWithTyping (tipDiff));
+    levelMeter.setTooltip (tipText (tipLevel));
+    diffMeter.setTooltip (tipText (tipDiff));
     addAndMakeVisible (modeSel);
     knobs.create (*this, proc, set, colour);
     for (auto* m : { &levelMeter, &diffMeter }) addAndMakeVisible (*m);
@@ -1038,12 +1036,12 @@ void BandColumn::rebind()
     if (mode == rc::Comp)
     {
         levelMeter.bind (prm ("thresh"), colour, MarkerMeter::Shade::aboveMarker);
-        levelField.bind (prm ("thresh"), "Threshold", tipWithTyping (tipThresh));
+        levelField.bind (prm ("thresh"), "Threshold", tipText (tipThresh));
     }
     else
     {
         levelMeter.bind (prm ("floor"), colour, MarkerMeter::Shade::belowMarker);
-        levelField.bind (prm ("floor"), "Floor", tipWithTyping (tipFloor));
+        levelField.bind (prm ("floor"), "Floor", tipText (tipFloor));
     }
     levelMeter.setCaption ("Level");
 
@@ -1051,20 +1049,20 @@ void BandColumn::rebind()
     {
         diffMeter.bind (prm ("duckThresh"), colour, MarkerMeter::Shade::aboveMarker);
         diffMeter.setCaption (u8 ("Key − Self"));
-        diffField.bind (prm ("duckThresh"), "Duck Thr", tipWithTyping (tipDuckThr));
+        diffField.bind (prm ("duckThresh"), "Duck Thr", tipText (tipDuckThr));
     }
     else if (mode == rc::Ride)
     {
         diffMeter.bind (prm ("target"), colour, MarkerMeter::Shade::none);
         diffMeter.setCaption (u8 ("Self − Key"));
-        diffField.bind (prm ("target"), "Target", tipWithTyping (tipTarget));
+        diffField.bind (prm ("target"), "Target", tipText (tipTarget));
     }
     diffMeter.setVisible (mode != rc::Comp);
     diffField.setVisible (mode != rc::Comp);
 
-    gainField.bind (prm ("gain"), "Gain", tipWithTyping (tipGain));
-    cutField.bind (prm ("maxCut"), "Max Cut", tipWithTyping (tipMaxCut));
-    boostField.bind (prm ("maxBoost"), "Max Boost", tipWithTyping (tipMaxBoost));
+    gainField.bind (prm ("gain"), "Gain", tipText (tipGain));
+    cutField.bind (prm ("maxCut"), "Max Cut", tipText (tipMaxCut));
+    boostField.bind (prm ("maxBoost"), "Max Boost", tipText (tipMaxBoost));
     boostField.setVisible (mode == rc::Ride);
 }
 
@@ -1271,7 +1269,7 @@ RelativeCompEditor::RelativeCompEditor (RelativeCompProcessor& p)
     addAndMakeVisible (output);
     outputAtt = std::make_unique<SliderAtt> (apvts, "output", output);
     output.param = apvts.getParameter ("output");
-    output.setTooltip (tipWithTyping (tipOutput));
+    output.setTooltip (tipText (tipOutput));
     if (auto* prm = apvts.getParameter ("output"))
         output.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
     outputLabel.setText ("Output", juce::dontSendNotification);

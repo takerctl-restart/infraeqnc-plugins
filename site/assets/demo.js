@@ -440,8 +440,6 @@ const pluginEl = $('.plugin');
 function sendParam(i) { send({ type: 'param', index: i, value: values[i] }); }
 
 // ---------- typing a value: right-click any control (or click a knob's value) ----------
-const TYPE_HINT = '右クリックで数値を打ち込めます';
-const withTypeHint = (tip) => (tip ? `${tip}。${TYPE_HINT}` : TYPE_HINT);
 const entry = document.createElement('input');
 entry.className = 'value-entry';
 entry.type = 'text';
@@ -551,7 +549,7 @@ function makeKnob(id) {
   bindControl(dial, i, { dragPx: () => 250, axis: 'xy', render });
   text.addEventListener('click', (e) => openValueEntry(e, i, render));
   text.addEventListener('contextmenu', (e) => openValueEntry(e, i, render));
-  if (p.tip) el.title = withTypeHint(p.tip);
+  if (p.tip) el.title = p.tip;
   el.render = render;
   render();
   return el;
@@ -722,7 +720,7 @@ if (manifest.ui) {
   const setValue = (i, v) => { values[i] = v; sendParam(i); };
   pluginMeters = mod.mount({
     el: pluginEl, manifest, params, values, indexOf, setValue, format, toNorm, fromNorm, bindControl, makeKnob,
-    valueEntry: openValueEntry, valueFromText, withTypeHint,
+    valueEntry: openValueEntry, valueFromText,
     header: () => `<div class="ix-head"><span class="ix-name">${manifest.name}</span><span class="ix-brand">infræqnc</span></div>`,
   }) ?? null;
 } else {

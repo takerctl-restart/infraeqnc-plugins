@@ -6,14 +6,14 @@ const TIPS = {
   ref: '曲の基準にしたい A4 の高さです。440 Hz から離れたぶんだけ、音全体をずらします',
   steps: '選んだ分割数で、何段ずらすかです（12 なら半音の数）',
   fine: 'セント単位の微調整です',
-  division: 'よく使う分割数です。1 オクターブを何等分するかを選びます。24 は四分音。切り替えると、今に近い高さの段に置き直します',
+  division: '1 オクターブをその数に分割します',
   divisionField: '1 オクターブをその数に分割します',
   octave: '白い線が半音、黄色い線が Division の目盛りです',
-  fineBar: 'いちばん近い半音からのずれ（セント）です。ドラッグで微調整、Shift で細かく動きます。ダブルクリックで 0 に戻ります',
+  fineBar: '半音を 100 分割した単位です',
 };
 
 export function mount(api) {
-  const { el, params, values, indexOf, setValue, format, withTypeHint } = api;
+  const { el, params, values, indexOf, setValue, format } = api;
   const I = { ref: indexOf.ref, division: indexOf.division, steps: indexOf.steps, fine: indexOf.fine };
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const css = getComputedStyle(document.documentElement);
@@ -53,7 +53,7 @@ export function mount(api) {
     const isDivision = id === 'division';
     const f = document.createElement('div');
     f.className = `ft-field ft-field-${id}`;
-    f.title = isDivision ? TIPS.divisionField : withTypeHint(TIPS[id]);
+    f.title = isDivision ? TIPS.divisionField : TIPS[id];
     const startTyping = () => { input.hidden = false; input.value = ''; input.placeholder = valueEl.textContent; valueEl.hidden = true; input.focus(); };
     // The Division field types in place, so its rule (keep the pitch) applies to typed values too
     f.addEventListener('contextmenu', (e) => { if (isDivision) { e.preventDefault(); startTyping(); } else api.valueEntry(e, i, refresh); });
