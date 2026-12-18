@@ -56,3 +56,6 @@ target_sources(SpacePanShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.cp
 target_compile_definitions(SpacePanShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_include_directories(SpacePanShot PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 target_link_libraries(SpacePanShot PRIVATE space_dsp juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# What a host sees: latency before prepareToPlay, reset, saved state
+infraeqnc_host_tests(SpacePan Source/PluginProcessor.cpp Source/PluginEditor.cpp LIBS space_dsp)

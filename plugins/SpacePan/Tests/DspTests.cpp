@@ -146,9 +146,8 @@ std::string modeName(double xover)
 
 // ---------------------------------------------------------------------------
 
-void testCentreIsFlat()
+void testCentreIsFlat(double fs)
 {
-    const double fs = 48000;
     for (double xover : kItdCrossovers)
         for (double depth : { 0.6, 1.0 })
         {
@@ -163,9 +162,8 @@ void testCentreIsFlat()
         }
 }
 
-void testFarEarStaysAudible()
+void testFarEarStaysAudible(double fs)
 {
-    const double fs = 48000;
     const double depth = 0.6;
     const Stereo ir = impulse(dryOnly(90, depth), fs, 2048);
     const double nearLow = magDb(ir.r, 100, fs), farLow = magDb(ir.l, 100, fs);
@@ -352,9 +350,8 @@ double bandEnergy(const Stereo& s, double centreHz, double fs)
     return e;
 }
 
-void testLateReverb()
+void testLateReverb(double fs)
 {
-    const double fs = 48000;
     for (double absorption : { 0.35, 0.12 })
     {
         Params p;
@@ -882,13 +879,25 @@ void testDoppler()
 int main(int argc, char** argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    testCentreIsFlat();
-    testFarEarStaysAudible();
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf("       -- CentreIsFlat at %.0f Hz\n", fs);
+        testCentreIsFlat(fs);
+    }
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf("       -- FarEarStaysAudible at %.0f Hz\n", fs);
+        testFarEarStaysAudible(fs);
+    }
     testMirrorSymmetry();
     testMonoSum();
     testLatencyIsReal();
     testMonoOnStereoTrack();
-    testLateReverb();
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        std::printf("       -- LateReverb at %.0f Hz\n", fs);
+        testLateReverb(fs);
+    }
     testEarlyReflectionsFollowSource();
     testAutomationIsSafe();
     testPanJumpHasNoClick();

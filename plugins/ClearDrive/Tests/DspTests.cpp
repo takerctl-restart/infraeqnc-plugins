@@ -642,6 +642,116 @@ void testRandom()
     check(ok && peak < 20.0f, "random automation stays finite", fmt("peak %.2f (Output up to +12 dB)", peak));
 }
 
+// High-passed (6 kHz, two sections) peak of x in [from, to), in dB re amp: a click is broadband, a steady tone is not
+double clickDb(const std::vector<float>& x, size_t from, size_t to, double amp, double fs)
+{
+    Biquad h1, h2;
+    h1.setHighPass(6000.0, fs);
+    h2.setHighPass(6000.0, fs);
+    double m = 0.0;
+    for (size_t i = 0; i < to; ++i)
+    {
+        const double y = std::abs(h2.process(h1.process(x[i])));
+        if (i >= from) m = std::max(m, y);
+    }
+    return 20.0 * std::log10(m / amp + 1e-12);
+}
+
+void testStereoInPlaceAndRates()
+{
+    const auto di = guitarDi();
+    // Stereo input is played as its mono sum
+    {
+        std::vector<float> half(di.size()), sum(di.size());
+        for (size_t i = 0; i < di.size(); ++i)
+        {
+            half[i] = 0.5f * di[i];
+            sum[i] = 0.75f * di[i];
+        }
+        Params p;
+        DriveEngine eng;
+        eng.prepare(kFs);
+        eng.setParams(p);
+        std::vector<float> l(di.size()), r(di.size());
+        for (size_t pos = 0; pos < di.size(); pos += 256)
+            eng.process(di.data() + pos, half.data() + pos, l.data() + pos, r.data() + pos, (int) std::min<size_t>(256, di.size() - pos));
+        const auto m = run(p, sum);
+        double err = 0.0, peak = 0.0;
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            err = std::max(err, (double) std::abs(l[i] - m.l[i]));
+            peak = std::max(peak, (double) std::abs(m.l[i]));
+        }
+        check(err < 1e-4 * peak, "stereo input is played as its mono sum", fmt("max difference %.2e of peak %.2f", err, peak));
+    }
+    // Writing over the input gives the same result
+    {
+        Params p;
+        p.width = 0.7;
+        const auto ref = run(p, di);
+        DriveEngine eng;
+        eng.prepare(kFs);
+        eng.setParams(p);
+        std::vector<float> io(di), r(di.size());
+        for (size_t pos = 0; pos < io.size(); pos += 256)
+            eng.process(io.data() + pos, nullptr, io.data() + pos, r.data() + pos, (int) std::min<size_t>(256, io.size() - pos));
+        bool same = true;
+        for (size_t i = 0; i < io.size(); ++i)
+            same = same && io[i] == ref.l[i] && r[i] == ref.r[i];
+        check(same, "processing in place gives the same output", "");
+    }
+    // Other sample rates: Lead Boost adds up as at 48 kHz, and random automation stays finite
+    for (double rate : { 44100.0, 96000.0 })
+    {
+        const size_t n = (size_t) rate;
+        std::vector<float> x(n);
+        for (size_t i = 0; i < n; ++i)
+            x[i] = (float) (0.001 * std::sin(2.0 * kPi * 2000.0 * (double) i / rate));
+        auto level = [&](double leadDb) {
+            Params p;
+            p.gainDb = 0.0;
+            p.leadDb = leadDb;
+            p.leadHz = 2000.0;
+            DriveEngine eng;
+            eng.prepare(rate);
+            eng.setParams(p);
+            std::vector<float> l(n), r(n);
+            for (size_t pos = 0; pos < n; pos += 256)
+                eng.process(x.data() + pos, nullptr, l.data() + pos, r.data() + pos, (int) std::min<size_t>(256, n - pos));
+            return 20.0 * std::log10(rms(l, n / 2));
+        };
+        const double rise = level(12.0) - level(0.0), expected = 12.0 * (1.0 + kLeadPreShare);
+        check(std::abs(rise - expected) <= 0.5, "Lead Boost at another sample rate",
+              fmt("%.0f Hz: +%.2f dB at 2 kHz (expected +%.1f dB)", rate, rise, expected));
+    }
+    // Switching Cab and stepping Gain do not click: 1 kHz at -40 dBFS, the setting changes at 0.5 s
+    {
+        const size_t n = (size_t) kFs;
+        std::vector<float> x(n);
+        for (size_t i = 0; i < n; ++i)
+            x[i] = (float) (0.01 * std::sin(2.0 * kPi * 1000.0 * (double) i / kFs));
+        auto switched = [&](Params a, Params b) {
+            DriveEngine eng;
+            eng.prepare(kFs);
+            std::vector<float> l(n), r(n);
+            for (size_t pos = 0; pos < n; pos += 64)
+            {
+                eng.setParams(pos < n / 2 ? a : b);
+                eng.process(x.data() + pos, nullptr, l.data() + pos, r.data() + pos, (int) std::min<size_t>(64, n - pos));
+            }
+            const double amp = std::sqrt(2.0) * rms(l, n * 3 / 4);
+            return clickDb(l, n / 2, n / 2 + n / 10, amp, kFs);
+        };
+        Params cabOn, cabOff, low, high;
+        cabOn.gainDb = cabOff.gainDb = low.gainDb = 0.0;
+        cabOff.cab = false;
+        high.gainDb = 12.0;
+        const double c = switched(cabOn, cabOff), g = switched(low, high);
+        check(std::max(c, g) < -40.0, "switching Cab and stepping Gain do not click",
+              fmt("above 6 kHz after the change, re the tone: Cab off %.1f dB, Gain 0 -> 12 dB %.1f dB (limit -40)", c, g));
+    }
+}
+
 void testCpu()
 {
     const auto di = guitarDi();
@@ -695,6 +805,7 @@ int main(int argc, char** argv)
     testWidth();
     testGate();
     testRandom();
+    testStereoInPlaceAndRates();
     testCpu();
     if (argc >= 3 && std::strcmp(argv[1], "--render") == 0)
         render(argv[2]);

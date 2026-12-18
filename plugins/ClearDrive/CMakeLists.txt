@@ -57,3 +57,6 @@ target_sources(ClearDriveShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.
 target_compile_definitions(ClearDriveShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_include_directories(ClearDriveShot PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 target_link_libraries(ClearDriveShot PRIVATE drive_dsp juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# What a host sees: latency before prepareToPlay, reset, saved state
+infraeqnc_host_tests(ClearDrive Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PresetManager.cpp LIBS drive_dsp)
