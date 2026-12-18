@@ -6,6 +6,10 @@ target_link_libraries(infraeqnc_juce_tests
     PUBLIC juce::juce_recommended_config_flags)
 target_compile_definitions(infraeqnc_juce_tests PUBLIC
     JUCE_STANDALONE_APPLICATION=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0)
+# The modules are a few large files in one target: compile them side by side (MSBuild otherwise goes one by one)
+if(MSVC)
+    target_compile_options(infraeqnc_juce_tests PRIVATE /MP)
+endif()
 # Consumers see the modules' headers and settings without compiling the modules again
 target_include_directories(infraeqnc_juce_tests INTERFACE $<TARGET_PROPERTY:infraeqnc_juce_tests,INCLUDE_DIRECTORIES>)
 target_compile_definitions(infraeqnc_juce_tests INTERFACE $<TARGET_PROPERTY:infraeqnc_juce_tests,COMPILE_DEFINITIONS>)
