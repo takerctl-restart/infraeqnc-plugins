@@ -20,6 +20,7 @@ shared/infraeqnc/                   infraeqnc のプラグインに共通の見�
 shared/Tests/                       値の入力の検査。C++ とデモの JavaScript が同じ例（value-text-cases.json）で確かめる
 cmake/Vst3Package.cmake             VST3 バンドルを zip にまとめる
 tools/make-key-sample.py            RelativeComp のデモで使う相手役（ドラム）の見本を合成する
+tools/make-og.mjs                   SNS で共有したときの画像（site/assets/og）とアイコンの PNG を Edge で描く。shots の画像を変えたら実行する
 site/                               デモサイト（静的なファイルだけで動く）
 site/assets/ui-<name>.js            独自の画面を持つプラグインのデモ画面（manifest.json の ui で読み込む）
 wasm/                               DSP を WebAssembly に変換するラッパーとスクリプト
