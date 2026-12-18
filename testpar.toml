@@ -1,0 +1,22 @@
+# Runs every test at once with lib/testpar (python testpar.py, run from this folder), after a Release build:
+#   the ctest tests in build/, and pluginval on each plugin. pluginval must be on PATH.
+# Plugins not built on this branch fail their pluginval entry; run the others with -k.
+
+[defaults]
+timeout = 900
+
+[ctest]
+build = "build"
+config = "Release"
+
+[[test]]
+name = "pluginval-WideChorus"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/WideChorus/WideChorus_artefacts/Release/VST3/WideChorus.vst3"]
+
+[[test]]
+name = "pluginval-RelativeComp"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/RelativeComp/RelativeComp_artefacts/Release/VST3/RelativeComp.vst3"]
+
+[[test]]
+name = "pluginval-FineTune"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/FineTune/FineTune_artefacts/Release/VST3/FineTune.vst3"]
