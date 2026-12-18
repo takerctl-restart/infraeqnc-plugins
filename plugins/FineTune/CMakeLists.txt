@@ -55,3 +55,6 @@ target_compile_definitions(FineTuneStateTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_US
 target_include_directories(FineTuneStateTests PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 target_link_libraries(FineTuneStateTests PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
 add_test(NAME FineTuneStateTests COMMAND FineTuneStateTests)
+
+# What a host sees: latency before prepareToPlay, reset, saved state
+infraeqnc_host_tests(FineTune Source/PluginProcessor.cpp Source/PluginEditor.cpp)

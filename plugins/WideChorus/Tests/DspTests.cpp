@@ -159,8 +159,20 @@ int main()
             const auto out = run (p, white, fs);
             const double b = balanceDb (out, skip);
             char buf[160];
-            std::snprintf (buf, sizeof buf, "width=%3.0f%%  balance=%+.3f dB  corr=%+.2f", width * 100, b, correlation (out, skip));
-            check (std::abs (b) < 0.1, buf);
+            // Widening must actually pull the sides apart (a silent side path would still pass the balance)
+            const double corrLimit = width > 0.9f ? 0.75 : 0.9;
+            std::snprintf (buf, sizeof buf, "width=%3.0f%%  balance=%+.3f dB  corr=%+.2f (limit %.2f)", width * 100, b, correlation (out, skip), corrLimit);
+            check (std::abs (b) < 0.1 && correlation (out, skip) < corrLimit, buf);
+        }
+
+        std::puts ("== 4b. Mono Below keeps low notes centred and widens the rest ==");
+        {
+            auto sine = [fs] (double f) { std::vector<float> x ((size_t) fs); for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * (float) std::sin (2.0 * 3.141592653589793 * f * (double) i / fs); return x; };
+            wc::Params p; p.width = 1.0f; p.monoBelowHz = 1000.0f;
+            const double low = correlation (run (p, sine (200.0), fs), skip), high = correlation (run (p, sine (4000.0), fs), skip);
+            char buf[160];
+            std::snprintf (buf, sizeof buf, "monoBelow=1000  corr at 200 Hz %+.3f (want > 0.99), at 4 kHz %+.2f (want < 0.9)", low, high);
+            check (low > 0.99 && high < 0.9, buf);
         }
 
         std::puts ("== 5. L/R balance on every semitone E2..A5, harmonic tones (|dB| < 0.5) ==");
@@ -189,9 +201,11 @@ int main()
                 const auto out = run (p, white, fs);
                 const double b = balanceDb (out, skip);
                 char buf[160];
-                std::snprintf (buf, sizeof buf, "mix=%3.0f%% depth=%3.0f%%  balance=%+.2f dB  corr=%+.2f",
-                               mix * 100, depth * 100, b, correlation (out, skip));
-                check (std::abs (b) < 0.5 && finite (out), buf);
+                    // The chorus must be heard: left and right drift apart
+                const double corrLimit = mix > 0.9f ? 0.3 : 0.7;
+                std::snprintf (buf, sizeof buf, "mix=%3.0f%% depth=%3.0f%%  balance=%+.2f dB  corr=%+.2f (limit %.1f)",
+                               mix * 100, depth * 100, b, correlation (out, skip), corrLimit);
+                check (std::abs (b) < 0.5 && finite (out) && correlation (out, skip) < corrLimit, buf);
             }
 
         std::puts ("== 7. Chorus + Wide together, extreme settings stay finite and balanced ==");
@@ -206,6 +220,59 @@ int main()
             wc::Params p; p.monoBelowHz = 3000.0f; p.sideToneHz = 1000.0f; // empty band
             const auto out = run (p, white, fs);
             check (finite (out) && monoError (out, white) < 1e-5, "Mono Below above Side Tone -> no side, no error");
+        }
+
+        std::puts ("== 8. Changing a setting has no click ==");
+        {
+            // A 440 Hz tone; the setting changes at 0.5 s.
+            const size_t len = (size_t) fs;
+            std::vector<float> tone (len);
+            for (size_t i = 0; i < len; ++i) tone[i] = 0.3f * (float) std::sin (2.0 * 3.141592653589793 * 440.0 * (double) i / fs);
+            struct Change { const char* what; wc::Params a, b; };
+            std::vector<Change> changes;
+            { Change c { "Mono Below 250 -> 2000 Hz", {}, {} }; c.a.width = c.b.width = 1.0f; c.a.monoBelowHz = 250.0f; c.b.monoBelowHz = 2000.0f; changes.push_back (c); }
+            { Change c { "Side Tone 12 k -> 300 Hz", {}, {} }; c.a.width = c.b.width = 1.0f; c.a.sideToneHz = 12000.0f; c.b.sideToneHz = 300.0f; changes.push_back (c); }
+            { Change c { "Wide on -> off", {}, {} }; c.a.width = c.b.width = 1.0f; c.b.wideOn = false; changes.push_back (c); }
+            { Change c { "Chorus off -> on", {}, {} }; c.b.chorusOn = true; c.b.mix = 1.0f; changes.push_back (c); }
+            { Change c { "Chorus delay 5 -> 25 ms", {}, {} }; c.a.chorusOn = c.b.chorusOn = true; c.a.delayMs = 5.0f; c.b.delayMs = 25.0f; changes.push_back (c); }
+            for (const auto& c : changes)
+            {
+                wc::Engine e;
+                e.prepare (fs);
+                Stereo out { std::vector<float> (len), std::vector<float> (len), e.getLatency() };
+                for (size_t start = 0; start < len; start += 480)
+                {
+                    e.setParams (start < len / 2 ? c.a : c.b);
+                    e.process (tone.data() + start, out.l.data() + start, out.r.data() + start, (int) std::min<size_t> (480, len - start));
+                }
+                // A click is broadband: high-pass both ears at 6 kHz (two RBJ sections) and compare the peak right
+                // after the change with the steady tone either side. The chorus delay glides (a brief pitch bend),
+                // which bends the waveform but adds almost nothing up there.
+                auto highPeak = [&] (double from, double to)
+                {
+                    const double w = 2.0 * 3.141592653589793 * 6000.0 / fs, cw = std::cos (w), al = std::sin (w) / (2.0 * 0.7071);
+                    const double b0 = (1 + cw) / 2 / (1 + al), b1 = -(1 + cw) / (1 + al), a1 = -2 * cw / (1 + al), a2 = (1 - al) / (1 + al);
+                    double m = 0;
+                    for (const auto* ch : { &out.l, &out.r })
+                    {
+                        double x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, v1 = 0, v2 = 0;
+                        for (size_t i = 0; i < (size_t) (to * fs); ++i)
+                        {
+                            const double x = (*ch)[i];
+                            const double y = b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                            x2 = x1; x1 = x; y2 = y1; y1 = y;
+                            const double v = b0 * y + b1 * u1 + b0 * u2 - a1 * v1 - a2 * v2;
+                            u2 = u1; u1 = y; v2 = v1; v1 = v;
+                            if (i >= (size_t) (from * fs)) m = std::max (m, std::abs (v));
+                        }
+                    }
+                    return m;
+                };
+                const double db = 20.0 * std::log10 (highPeak (0.5, 0.6) / 0.3 + 1e-12);
+                char buf[160];
+                std::snprintf (buf, sizeof buf, "%s: above 6 kHz after the change %.1f dB re the tone (limit -40)", c.what, db);
+                check (db < -40.0 && finite (out), buf);
+            }
         }
 
         std::puts ("== 9. A stereo source keeps its own L/R difference ==");

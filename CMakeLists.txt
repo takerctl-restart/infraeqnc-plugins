@@ -25,6 +25,7 @@ FetchContent_MakeAvailable(JUCE)
 # Each plugin is packaged as <Name>-<version>.zip into this folder after it builds
 set(VST3_ZIP_DIR "${CMAKE_BINARY_DIR}/dist" CACHE PATH "Where the packaged VST3 zips go")
 include(cmake/Vst3Package.cmake)
+include(cmake/HostTests.cmake)
 
 enable_testing()
 
