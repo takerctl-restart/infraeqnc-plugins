@@ -92,10 +92,9 @@ std::string fmt (const char* f, double a, double b = 0, double c = 0)
 }
 } // namespace
 
-int main (int argc, char** argv)
+int main()
 {
     const size_t sec = (size_t) fs;
-    const bool waitAtEnd = ! (argc > 1 && std::string (argv[1]) == "--no-wait");   // double-click run keeps the window open
 
     std::puts ("== 1. Bands off = transparent ==");
     {
@@ -396,10 +395,5 @@ int main (int argc, char** argv)
     }
 
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
-    if (waitAtEnd)
-    {
-        std::puts ("Press Enter to close.");
-        std::getchar();
-    }
     return failures == 0 ? 0 : 1;
 }

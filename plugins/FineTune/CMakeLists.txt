@@ -46,7 +46,7 @@ target_link_libraries(FineTuneShot PRIVATE juce::juce_audio_utils juce::juce_rec
 
 add_executable(FineTuneTests Tests/DspTests.cpp)
 target_include_directories(FineTuneTests PRIVATE Source)
-add_test(NAME FineTuneTests COMMAND FineTuneTests --no-wait)
+add_test(NAME FineTuneTests COMMAND FineTuneTests)
 
 # Saved state, including state from before Division became a plain number
 juce_add_console_app(FineTuneStateTests PRODUCT_NAME "FineTuneStateTests")
