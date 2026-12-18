@@ -31,6 +31,8 @@ vst3_package(ClearDrive DEST "${VST3_ZIP_DIR}" SNAPSHOTS "${CMAKE_CURRENT_SOURCE
 
 target_compile_definitions(ClearDrive PUBLIC
     JUCE_WEB_BROWSER=0
+    JUCE_USE_FLAC=0          # the plugins read no audio files
+    JUCE_USE_OGGVORBIS=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 

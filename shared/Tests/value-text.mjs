@@ -7,7 +7,7 @@ const spec = JSON.parse(readFileSync(new URL('value-text-cases.json', import.met
 let failed = 0;
 for (const [name, typed, expect] of spec.cases) {
   const d = spec.params[name];
-  const p = { type: d.kind === 'float' ? undefined : d.kind, unit: d.unit, options: d.options, default: d.default };
+  const p = { type: d.kind === 'float' ? undefined : d.kind, unit: d.unit, options: d.options, default: d.default, max: d.max };
   const got = valueFromText(p, typed);
   const ok = expect === null ? !Number.isFinite(got) : Math.abs(got - expect) < 1e-6;
   if (!ok) { failed++; console.log(`FAIL ${name} ${JSON.stringify(typed)}: got ${got}, want ${expect}`); }

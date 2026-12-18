@@ -16,6 +16,7 @@ namespace ix
 //   choices: the name or its start ("24" for "24 dB/oct"), or the index
 //   switches: on / off / true / false / 1 / 0
 //   "off" on a number parameter means its default (the pass filters' Off)
+//   "full" on a number parameter means its maximum (SpacePan's ITD Band Full)
 // site/assets/demo.js valueFromText follows the same rules; change both together.
 inline std::optional<float> valueFromText (juce::RangedAudioParameter& p, const juce::String& typed)
 {
@@ -61,6 +62,8 @@ inline std::optional<float> valueFromText (juce::RangedAudioParameter& p, const 
     }
     if (t.containsIgnoreCase ("off"))
         return p.convertFrom0to1 (p.getDefaultValue());
+    if (t.containsIgnoreCase ("full"))
+        return p.convertFrom0to1 (1.0f);
     auto n = firstNumber (t);
     if (! n) return std::nullopt;
     double v = *n;

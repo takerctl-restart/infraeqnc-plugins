@@ -1,5 +1,5 @@
 // Reading a typed value for a parameter. Shared by the demo pages (demo.js) and the test (tests/value-text.mjs).
-// Parameters are the manifest.json entries: { type?: 'choice' | 'bool' | 'int', unit?, options?, default }.
+// Parameters are the manifest.json entries: { type?: 'choice' | 'bool' | 'int', unit?, options?, default, max }.
 
 // Plain value for typed text, or NaN when the text does not name one (it is then ignored).
 //   numbers with units: "2.5 k", "2.5 kHz", "-3 dB", "−1.5" (the first number counts; a k right after it means x1000)
@@ -8,6 +8,7 @@
 //   choices: the name or its start ("24" for "24 dB/oct"), or the index
 //   switches: on / off / true / false / 1 / 0
 //   "off" on a number parameter means its default (the pass filters' Off)
+//   "full" on a number parameter means its maximum (SpacePan's ITD Band Full)
 // shared/infraeqnc/ValueEntry.h valueFromText follows the same rules; change both together.
 export function valueFromText(p, typed) {
   const t = typed.trim().replaceAll('−', '-');
@@ -26,5 +27,6 @@ export function valueFromText(p, typed) {
     return Number.isFinite(num) ? (num > 0.5 ? 1 : 0) : NaN;
   }
   if (/off/i.test(t)) return p.default;
+  if (/full/i.test(t)) return p.max;
   return p.unit === 'pct' ? num / 100 : num;
 }
