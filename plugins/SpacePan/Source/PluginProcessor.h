@@ -1,11 +1,16 @@
 #pragma once
 
+#include "Path.h"
 #include "SpatialEngine.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace ParamId {
-inline constexpr const char* azimuth = "azimuth";
-inline constexpr const char* distance = "distance";
+inline constexpr const char* path = "path";
+inline constexpr const char* azimuth = "azimuth";     // point A
+inline constexpr const char* distance = "distance";   // point A
+inline constexpr const char* bAzimuth = "bAzimuth";
+inline constexpr const char* bDistance = "bDistance";
+inline constexpr const char* position = "position";
 inline constexpr const char* width = "width";
 inline constexpr const char* depth = "depth";
 inline constexpr const char* itdBand = "itdBand";
@@ -55,6 +60,9 @@ public:
     static constexpr float kItdBandMinHz = 500.0f;
     static constexpr float kItdBandFullHz = 4000.0f;
     static bool isItdFull(float hz) { return hz >= kItdBandFullHz - 0.5f; }
+
+    // Where the source stands now, from the path parameters
+    space::PathPoint sourcePoint() const;
 
     juce::AudioProcessorValueTreeState state;
 

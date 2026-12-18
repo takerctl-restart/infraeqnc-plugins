@@ -190,7 +190,12 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 .knobs.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .sp-sections > .section + .section, .cd-sections > .section { border-top: 1px solid var(--ix-face-line); margin-top: 12px; padding-top: 12px; }
 .section.no-dim.is-off .dial { opacity: 1; }
-.sp-room { position: relative; min-height: 300px; background: var(--ix-display); border-radius: 2px; cursor: pointer; touch-action: none; }
+.sp .ix-body { grid-template-columns: minmax(0, 560px) minmax(0, 1fr); }
+.sp-left { display: grid; gap: 8px; align-content: start; }
+.sp-under { display: flex; align-items: center; gap: 22px; }
+.sp-paths { display: flex; gap: 22px; }
+.sp-snap { margin-left: auto; }
+.sp-room { position: relative; aspect-ratio: 560 / 500; min-height: 300px; background: var(--ix-display); border-radius: 2px; cursor: pointer; touch-action: none; }
 .sp-room canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sp-room:focus-visible { outline: 1px solid var(--ix-rim); }
 .demo.is-bypassed .sp-sections, .demo.is-bypassed .cd-sections { opacity: 0.45; }
@@ -296,7 +301,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 .with-side.wide { grid-template-columns: 180px minmax(0, 1100px); gap: 40px; }
 
 @media (max-width: 760px) {
-  .ix-body { grid-template-columns: minmax(0, 1fr); }
+  .ix-body, .sp .ix-body { grid-template-columns: minmax(0, 1fr); }
   .scope { max-width: 360px; width: 100%; justify-self: center; }
 }
 

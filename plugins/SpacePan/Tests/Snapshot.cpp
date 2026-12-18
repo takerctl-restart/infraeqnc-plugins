@@ -1,5 +1,6 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
-// Usage: SpacePanShot <outDir> <ClassID>   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
+// Usage: SpacePanShot <outDir> <ClassID> [path]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
+// path: 0 Free, 1 Circle (default), 2 Line, to look at each shape
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 
@@ -12,7 +13,9 @@ int main (int argc, char** argv)
     dir.createDirectory();
 
     SpacePanProcessor proc;
-    if (auto* p = proc.state.getParameter ("azimuth")) p->setValueNotifyingHost (0.33f);
+    if (auto* p = proc.state.getParameter ("position")) p->setValueNotifyingHost (0.3f);
+    if (argc > 3)
+        if (auto* p = proc.state.getParameter ("path")) p->setValueNotifyingHost (p->convertTo0to1 ((float) std::atoi (argv[3])));
 
     const double fs = 48000.0;
     const int block = 512;

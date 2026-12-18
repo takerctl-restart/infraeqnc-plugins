@@ -5,8 +5,12 @@
 #include "infraeqnc/InfraeqncLookAndFeel.h"
 #include "infraeqnc/ValueEntry.h"
 
-// Top-down view of the room, the listener and the source positions.
-// Dragging in it moves the source: the direction sets Azimuth, the distance from the listener sets Distance.
+// Top-down view of the room, the listener, the path from A to B and the source on it.
+//   Free:   the source is point A and moves anywhere in front.
+//   Circle: the arc from A to B; pulling the arc scales both distances, the source moves along it (Position).
+//   Line:   the straight line from A to B; pulling the line moves it, the source moves along it (Position).
+// A and B move on their own in Circle and Line. The room's corner sets Room Size.
+// With Snap on, points land on the grid behind: polar in Circle, square otherwise.
 class RoomView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
@@ -18,19 +22,39 @@ public:
     void mouseDoubleClick(const juce::MouseEvent&) override;
 
 private:
-    struct Geometry
+    // Listener-centred metres: x to the right, y to the front
+    struct Frame
     {
-        juce::Rectangle<float> room;
         juce::Point<float> head;
         float scale = 1.0f;
+        juce::Point<float> toScreen(double x, double y) const { return { head.x + (float) x * scale, head.y - (float) y * scale }; }
+        juce::Point<double> toMetres(juce::Point<float> p) const { return { (p.x - head.x) / scale, (head.y - p.y) / scale }; }
     };
-    Geometry geometry() const;
-    void moveSource(juce::Point<float> screen);
+    enum class Grab { None, Source, A, B, Arc, Line, Corner };
+
+    Frame frame() const;
+    Frame fitFrame() const;
+    space::PathMode mode() const;
+    space::PathPoint pointA() const;
+    space::PathPoint pointB() const;
+    double gridStep(const Frame&) const;
+    bool snapOn() const;
+    space::PathPoint snapped(space::PathPoint p, const Frame&) const;
+    double nearestPosition(juce::Point<double> m) const;
+    juce::Point<float> cornerOnScreen(const Frame&) const;
+    Grab hitTest(juce::Point<float> p, const Frame&) const;
+    std::vector<juce::RangedAudioParameter*> paramsFor(Grab g) const;
+    void setPoint(juce::RangedAudioParameter* az, juce::RangedAudioParameter* dist, space::PathPoint p);
+    void dragTo(juce::Point<float> screen);
     void timerCallback() override { repaint(); }
 
     SpacePanProcessor& proc;
-    juce::RangedAudioParameter *azimuth, *distance;
-    bool dragging = false;
+    juce::RangedAudioParameter *aAz, *aDist, *bAz, *bDist, *position, *roomSize;
+    Grab grab = Grab::None;
+    Frame frozen;                          // the frame stays put while dragging
+    juce::Point<double> downAt;            // metres
+    space::PathPoint downA, downB;
+    double downRoom = 10.0, downCornerDist = 1.0;
 };
 
 class SpacePanEditor : public juce::AudioProcessorEditor
@@ -48,6 +72,7 @@ private:
         juce::Label label;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
+    void pathChanged(int index);
 
     SpacePanProcessor& proc;
     ix::LookAndFeel lnf;
@@ -56,7 +81,10 @@ private:
     RoomView roomView;
     std::vector<std::unique_ptr<Knob>> knobs;
     juce::Rectangle<int> header;
-    juce::Rectangle<int> sectionTitles[4];
+    std::vector<juce::Rectangle<int>> sectionTitles;
+    juce::ToggleButton pathButtons[3];
+    std::unique_ptr<juce::ParameterAttachment> pathAtt;
+    juce::ToggleButton snapButton { "Snap" };
     juce::ToggleButton dopplerButton { "Doppler" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dopplerAtt;
     int rightX = 0;

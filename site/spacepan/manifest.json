@@ -5,23 +5,60 @@
   "meterCount": 1,
   "params": [
     {
+      "id": "path",
+      "name": "Path",
+      "type": "choice",
+      "options": [
+        "Free",
+        "Circle",
+        "Line"
+      ],
+      "min": 0,
+      "max": 2,
+      "default": 1
+    },
+    {
       "id": "azimuth",
-      "name": "Azimuth",
+      "name": "A Azimuth",
       "min": -90,
       "max": 90,
-      "default": 0,
-      "unit": "deg",
-      "tip": "音源の左右の向きです"
+      "default": -60,
+      "unit": "deg"
     },
     {
       "id": "distance",
-      "name": "Distance",
+      "name": "A Distance",
       "min": 0.3,
       "max": 20,
       "centre": 2,
-      "default": 1.5,
-      "unit": "m",
-      "tip": "聴き手から音源までの距離です。近いほど左右の耳の音量差が大きくなります"
+      "default": 2,
+      "unit": "m"
+    },
+    {
+      "id": "bAzimuth",
+      "name": "B Azimuth",
+      "min": -90,
+      "max": 90,
+      "default": 60,
+      "unit": "deg"
+    },
+    {
+      "id": "bDistance",
+      "name": "B Distance",
+      "min": 0.3,
+      "max": 20,
+      "centre": 2,
+      "default": 2,
+      "unit": "m"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "min": 0,
+      "max": 1,
+      "default": 0.5,
+      "unit": "pct",
+      "tip": "A から B までの、音源の位置です"
     },
     {
       "id": "width",
@@ -146,8 +183,7 @@
       {
         "label": "Source",
         "knobs": [
-          "azimuth",
-          "distance",
+          "position",
           "width",
           "depth",
           "itdBand"

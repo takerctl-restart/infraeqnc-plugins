@@ -35,9 +35,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLay
     NormalisableRange<float> room(3.0f, 40.0f, 0.1f);
     room.setSkewForCentre(10.0f);
 
-    layout.add(std::make_unique<P>(ParameterID { ParamId::azimuth, 1 }, "Azimuth",
-                                   NormalisableRange<float>(-90.0f, 90.0f, 0.1f), 0.0f, unit("deg", 1)));
-    layout.add(std::make_unique<P>(ParameterID { ParamId::distance, 1 }, "Distance", distance, 1.5f, unit("m", 2)));
+    layout.add(std::make_unique<AudioParameterChoice>(ParameterID { ParamId::path, 1 }, "Path",
+                                                      StringArray { "Free", "Circle", "Line" }, 1));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::azimuth, 1 }, "A Azimuth",
+                                   NormalisableRange<float>(-90.0f, 90.0f, 0.1f), -60.0f, unit("deg", 1)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::distance, 1 }, "A Distance", distance, 2.0f, unit("m", 2)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::bAzimuth, 1 }, "B Azimuth",
+                                   NormalisableRange<float>(-90.0f, 90.0f, 0.1f), 60.0f, unit("deg", 1)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::bDistance, 1 }, "B Distance", distance, 2.0f, unit("m", 2)));
+    layout.add(std::make_unique<P>(ParameterID { ParamId::position, 1 }, "Position",
+                                   NormalisableRange<float>(0.0f, 1.0f), 0.5f, percent()));
     layout.add(std::make_unique<P>(ParameterID { ParamId::width, 1 }, "Width",
                                    NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.5f, percent()));
     layout.add(std::make_unique<P>(ParameterID { ParamId::depth, 1 }, "Spatial Depth",
@@ -79,8 +86,9 @@ bool SpacePanProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 space::Params SpacePanProcessor::readParams() const
 {
     space::Params p;
-    p.azimuthDeg = value(ParamId::azimuth);
-    p.distance = value(ParamId::distance);
+    const auto at = sourcePoint();
+    p.azimuthDeg = at.azimuthDeg;
+    p.distance = at.distance;
     p.width = value(ParamId::width);
     p.depth = value(ParamId::depth);
     p.roomSize = value(ParamId::roomSize);
@@ -102,6 +110,14 @@ space::Params SpacePanProcessor::readParams() const
         if (*db <= -47.95)
             *db = -200.0;
     return p;
+}
+
+space::PathPoint SpacePanProcessor::sourcePoint() const
+{
+    return space::pointOnPath((space::PathMode) juce::roundToInt(value(ParamId::path)),
+                              { value(ParamId::azimuth), value(ParamId::distance) },
+                              { value(ParamId::bAzimuth), value(ParamId::bDistance) },
+                              value(ParamId::position));
 }
 
 void SpacePanProcessor::prepareToPlay(double sampleRate, int)

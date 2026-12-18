@@ -4,9 +4,11 @@
 //   plug_set(index, value)   parameter in manifest order, in plain units (deg, m, 0..1, Hz, dB)
 //   plug_meter(i)            0 = how stereo the input is (0..1), which the room view uses to draw one or two sources
 
+#include "Path.h"
 #include "SpatialEngine.cpp"
 #include "FdnReverb.cpp"
 #include <algorithm>
+#include <cmath>
 
 // Exported names for the .wasm; a plain native build (the equivalence check in wasm/equiv) ignores them.
 #if defined(__wasm__)
@@ -21,31 +23,34 @@ constexpr int kMaxBlock = 1024;
 constexpr float kItdBandFullHz = 4000.0f; // same as SpacePanProcessor
 
 space::SpatialEngine engine;
-constexpr int kNumParams = 15;
-float values[kNumParams] = { 0.0f, 1.5f, 0.5f, 0.6f, kItdBandFullHz, 10.0f, 0.35f, 1.0f, -3.0f, 0.0f, -9.0f, -9.0f, 0.5f, 0.0f, 1.0f };
+constexpr int kNumParams = 19;
+// path, A azimuth, A distance, B azimuth, B distance, position, then the rest as before
+float values[kNumParams] = { 1.0f, -60.0f, 2.0f, 60.0f, 2.0f, 0.5f, 0.5f, 0.6f, kItdBandFullHz, 10.0f, 0.35f, 1.0f, -3.0f, 0.0f, -9.0f, -9.0f, 0.5f, 0.0f, 0.5f };
 float buf[4][kMaxBlock];
 
 // Same mapping as SpacePanProcessor::processBlock
 space::Params params()
 {
     space::Params p;
-    p.azimuthDeg = values[0];
-    p.distance = values[1];
-    p.width = values[2];
-    p.depth = values[3];
-    p.itdFullBand = values[4] >= kItdBandFullHz - 0.5f;
+    const auto at = space::pointOnPath ((space::PathMode) std::clamp ((int) std::lround (values[0]), 0, 2),
+                                        { values[1], values[2] }, { values[3], values[4] }, values[5]);
+    p.azimuthDeg = at.azimuthDeg;
+    p.distance = at.distance;
+    p.width = values[6];
+    p.depth = values[7];
+    p.itdFullBand = values[8] >= kItdBandFullHz - 0.5f;
     if (!p.itdFullBand)
-        p.itdCrossoverHz = values[4];
-    p.roomSize = values[5];
-    p.absorption = values[6];
-    p.decay = values[7];
-    p.roomPresenceDb = values[8];
-    p.directDb = values[9];
-    p.earlyDb = values[10];
-    p.lateDb = values[11];
-    p.mix = values[12];
-    p.doppler = values[13] > 0.5f;
-    p.dopplerAmount = values[14];
+        p.itdCrossoverHz = values[8];
+    p.roomSize = values[9];
+    p.absorption = values[10];
+    p.decay = values[11];
+    p.roomPresenceDb = values[12];
+    p.directDb = values[13];
+    p.earlyDb = values[14];
+    p.lateDb = values[15];
+    p.mix = values[16];
+    p.doppler = values[17] > 0.5f;
+    p.dopplerAmount = values[18];
     for (double* db : { &p.directDb, &p.earlyDb, &p.lateDb })
         if (*db <= -47.95)
             *db = -200.0;

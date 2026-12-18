@@ -17,6 +17,7 @@
 //
 // Run with --render <folder> to also write listening examples as WAV files.
 
+#include "Path.h"
 #include "SpatialEngine.h"
 
 #include <algorithm>
@@ -876,6 +877,78 @@ void testDoppler()
     }
 }
 
+// The path: A and B are its ends in either shape, Free stands at A, every point stays in front and
+// no nearer than the minimum distance. A pass along a line with Doppler on rises, then falls in pitch.
+void testPath()
+{
+    const PathPoint a { -60, 2 }, b { 60, 2 };
+    double err = 0;
+    for (PathMode m : { PathMode::Circle, PathMode::Line })
+    {
+        const PathPoint p0 = pointOnPath(m, a, b, 0), p1 = pointOnPath(m, a, b, 1);
+        err = std::max({ err, std::abs(p0.azimuthDeg - a.azimuthDeg), std::abs(p0.distance - a.distance),
+                         std::abs(p1.azimuthDeg - b.azimuthDeg), std::abs(p1.distance - b.distance) });
+    }
+    const PathPoint fr = pointOnPath(PathMode::Free, a, b, 0.8);
+    err = std::max({ err, std::abs(fr.azimuthDeg - a.azimuthDeg), std::abs(fr.distance - a.distance) });
+    check(err < 1e-9, "path: Position 0 is A and 100 % is B, Free stands at A", fmt("largest difference %.1e", err));
+
+    const PathPoint cm = pointOnPath(PathMode::Circle, a, b, 0.5), lm = pointOnPath(PathMode::Line, a, b, 0.5);
+    check(std::abs(cm.azimuthDeg) < 1e-9 && std::abs(cm.distance - 2) < 1e-9 && std::abs(lm.azimuthDeg) < 1e-9
+              && std::abs(lm.distance - 1) < 1e-9,
+          "path: the middle of a circle keeps the distance, of a line comes closest",
+          fmt("circle %.2f m, line %.2f m (expect 2 and 1)", cm.distance, lm.distance));
+
+    // Line through the listener: stays at the nearest distance, azimuth always within the front half
+    double nearest = 1e9, widest = 0, lastAz = -1e9;
+    bool rising = true;
+    for (int i = 0; i <= 1000; ++i)
+    {
+        const PathPoint q = pointOnPath(PathMode::Line, { -90, 3 }, { 90, 3 }, i / 1000.0);
+        nearest = std::min(nearest, q.distance);
+        widest = std::max(widest, std::abs(q.azimuthDeg));
+        if (i > 0 && i < 1000 && i != 500 && q.azimuthDeg < lastAz)
+            rising = false;
+        lastAz = q.azimuthDeg;
+        const PathPoint s = pointOnPath(PathMode::Line, { -10, 20 }, { 80, 0.3 }, i / 1000.0);
+        nearest = std::min(nearest, s.distance);
+        widest = std::max(widest, std::abs(s.azimuthDeg));
+    }
+    check(nearest >= kMinDistance - 1e-12 && widest <= 90 + 1e-9 && rising,
+          "path: a line through the listener stays in front and no nearer than the minimum",
+          fmt("nearest %.2f m, widest %.1f deg", nearest, widest));
+
+    // A car passing 2 m in front, 10 m to each side, in 2 s (about 10 m/s)
+    const double fs = 48000;
+    const PathPoint from { -78.69, std::hypot(10.0, 2.0) }, to { 78.69, std::hypot(10.0, 2.0) };
+    const Stereo y = sineThrough(1000, 2.4, [&](double t) {
+        Params p = dryOnly(0, 0.6);
+        p.doppler = true;
+        p.dopplerAmount = 1.0;
+        const PathPoint q = pointOnPath(PathMode::Line, from, to, std::clamp((t - 0.2) / 2.0, 0.0, 1.0));
+        p.azimuthDeg = q.azimuthDeg;
+        p.distance = q.distance;
+        return p;
+    });
+    std::vector<float> sum(y.l.size());
+    for (size_t i = 0; i < sum.size(); ++i)
+        sum[i] = y.l[i] + y.r[i];
+    const double comingIn = medianPitch(sum, fs, 0.4, 0.9), goingOut = medianPitch(sum, fs, 1.5, 2.0);
+    check(comingIn > 1015 && goingOut < 985, "path: a line pass with Doppler rises, then falls in pitch",
+          fmt("coming in %.1f Hz, going out %.1f Hz", comingIn, goingOut));
+
+    // Changing the shape while playing glides instead of jumping
+    const Stereo z = sineThrough(440, 1.0, [&](double t) {
+        const PathPoint q = pointOnPath(t < 0.5 ? PathMode::Circle : PathMode::Line, { -90, 3 }, { 30, 1 }, 0.3);
+        Params p = dryOnly(q.azimuthDeg, 1.0);
+        p.distance = q.distance;
+        return p;
+    });
+    const size_t n = 48000;
+    const double steady = maxCurvature(z, n / 4, n / 2 - 1000), jump = maxCurvature(z, n / 2 - 1000, n / 2 + 4000);
+    check(jump < 4 * steady, "path: changing the shape has no click", fmt("curvature %.2fx steady state (limit 4)", jump / steady));
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -898,6 +971,7 @@ int main(int argc, char** argv)
         { "RoomPresence", testRoomPresence },
         { "DistanceMove", testDistanceMoveKeepsPitch },
         { "Doppler", testDoppler },
+        { "Path", testPath },
     };
     const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
     for (const auto& [name, fn] : tests)
