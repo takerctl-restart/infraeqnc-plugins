@@ -6,8 +6,8 @@
   "assets": {
     "directory": "./site"
   },
-  // https://plugins.infraeqnc.workers.dev
-  "workers_dev": true,
+  // No plugins.infraeqnc.workers.dev: the site lives at the custom domain below only
+  "workers_dev": false,
   // The public address (a custom domain: outside the Cloudflare Access rule for *.infraeqnc.workers.dev)
   "routes": [{ "pattern": "plugin.infraeqnc.com", "custom_domain": true }],
   // Per-branch previews (<branch>-plugins.infraeqnc.workers.dev), kept behind Cloudflare Access
