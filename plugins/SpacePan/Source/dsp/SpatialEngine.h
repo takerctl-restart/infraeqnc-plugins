@@ -83,6 +83,14 @@ struct TapTarget
 
 constexpr int kNumTaps = 25; // direct + 6 first-order + 18 second-order reflections
 
+// What the wall takes from a source outside the room (none inside): a level and a 6 dB/oct roll-off.
+struct WallLoss
+{
+    double gain = 1.0;
+    double lowpassHz = 1e9;
+};
+WallLoss wallLoss(const Room& room, double lateralDeg, double distance);
+
 // Fills taps[0] with the direct sound and taps[1..24] with reflections.
 // highItdShare is the share of the time difference above the ITD crossover
 // (1 = all frequencies). Returns the mean extra delay of the second-order

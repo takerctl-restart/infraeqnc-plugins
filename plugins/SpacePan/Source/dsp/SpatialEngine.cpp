@@ -18,6 +18,12 @@ constexpr double kReverbHighPassHz = 100.0;
 // Walls absorb high frequencies: 6 dB/oct roll-off from these frequencies
 // for reflections off one wall and off two walls.
 constexpr double kWallCutoffHz[2] = { 8000.0, 6000.0 };
+// A source outside the room is heard through the wall: quieter and duller. The loss grows from
+// nothing at the wall to its full amount this far outside, so a source crossing the wall glides.
+constexpr double kWallFadeMeters = 0.5;
+constexpr double kWallLossDb = -9.0;
+constexpr double kWallOpenHz = 20000.0;    // the wall's roll-off as the source reaches it
+constexpr double kWallClosedHz = 2500.0;   // and at the full loss
 // Short allpass chains that blur the early reflections the way real, slightly
 // uneven walls do, so sharp attacks do not come back as distinct copies.
 // Different lengths per ear keep the two sides apart.
@@ -78,17 +84,30 @@ double Room::rt60(double absorption, double decay) const
     return std::clamp(sabine * decay, 0.1, 20.0);
 }
 
+WallLoss wallLoss(const Room& room, double lateralDeg, double distance)
+{
+    const double phi = lateralDeg * kPi / 180.0;
+    const double x = room.listenerX + distance * std::sin(phi), y = room.listenerY + distance * std::cos(phi);
+    const double outside = std::hypot(x - std::clamp(x, 0.0, room.width), y - std::clamp(y, 0.0, room.length));
+    const double amount = std::clamp(outside / kWallFadeMeters, 0.0, 1.0);
+    if (amount <= 0.0)
+        return {};
+    return { dbToGain(kWallLossDb * amount),
+             std::exp(std::log(kWallOpenHz) + amount * (std::log(kWallClosedHz) - std::log(kWallOpenHz))) };
+}
+
 double computeTaps(const Room& room, double lateralDeg, double distance, double depth,
                    double absorption, double sampleRate, double baseDelay, double highItdShare,
                    std::array<TapTarget, kNumTaps>& taps)
 {
     const double phi = lateralDeg * kPi / 180.0;
+    const WallLoss wall = wallLoss(room, lateralDeg, distance);
 
     // Direct sound, with the near-field level difference between the ears.
     {
         const double sx = distance * std::sin(phi), sy = distance * std::cos(phi);
-        fillHeadTap(taps[0], lateralDeg, depth, sampleRate, baseDelay,
-                    distanceGain(distance), airCutoffHz(distance), highItdShare);
+        fillHeadTap(taps[0], lateralDeg, depth, sampleRate, baseDelay, wall.gain * distanceGain(distance),
+                    std::min(airCutoffHz(distance), wall.lowpassHz), highItdShare);
         for (int e = 0; e < 2; ++e)
         {
             const double ex = (e == 0 ? -kHeadRadius : kHeadRadius);
@@ -97,13 +116,17 @@ double computeTaps(const Room& room, double lateralDeg, double distance, double 
         }
     }
 
-    // Source inside the room, at the same height as the listener's ears.
+    // Source inside the room, at the same height as the listener's ears. A source outside enters the
+    // room at the nearest point just inside the wall: its reflections start there, after the extra
+    // way from the source to that point.
     const double m = 0.1;
+    const double sx = room.listenerX + distance * std::sin(phi), sy = room.listenerY + distance * std::cos(phi);
     const double src[3] = {
-        std::clamp(room.listenerX + distance * std::sin(phi), m, room.width - m),
-        std::clamp(room.listenerY + distance * std::cos(phi), m, room.length - m),
+        std::clamp(sx, m, room.width - m),
+        std::clamp(sy, m, room.length - m),
         room.listenerZ,
     };
+    const double entry = std::hypot(sx - src[0], sy - src[1]);
     const double dims[3] = { room.width, room.length, room.height };
     const double lis[3] = { room.listenerX, room.listenerY, room.listenerZ };
 
@@ -136,11 +159,13 @@ double computeTaps(const Room& room, double lateralDeg, double distance, double 
                 const double dx = img[0][ix] - lis[0];
                 const double dy = img[1][iy] - lis[1];
                 const double dz = img[2][iz] - lis[2];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double lateral = std::asin(std::clamp(dx / r, -1.0, 1.0)) * 180.0 / kPi;
+                const double toImage = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const double r = toImage + entry;
+                const double lateral = std::asin(std::clamp(dx / toImage, -1.0, 1.0)) * 180.0 / kPi;
                 const double extra = std::max(0.0, (r - distance) / kSpeedOfSound);
-                const double gain = std::pow(reflect, order) * distanceGain(r);
-                const double lp = std::min(airCutoffHz(r), order == 1 ? kWallCutoffHz[0] : kWallCutoffHz[1]);
+                const double gain = wall.gain * std::pow(reflect, order) * distanceGain(r);
+                const double lp = std::min({ airCutoffHz(r), wall.lowpassHz,
+                                             order == 1 ? kWallCutoffHz[0] : kWallCutoffHz[1] });
                 fillHeadTap(taps[(size_t) t], lateral, depth, sampleRate,
                             baseDelay + extra * sampleRate, gain, lp);
                 ++t;
@@ -545,7 +570,9 @@ void SpatialEngine::processChunk(const float* inL, const float* inR, float* outL
     ft.extraDelaySeconds = (dopplerActive ? (double) dopplerCentre : 0.0) / fs;
     ft.meanFreePath = 4.0 * room.volume() / room.surface();
     ft.rt60 = rt;
-    ft.energy = 1.0 / (criticalDistance * criticalDistance);
+    // The tail is fed through the wall too when the source is outside.
+    const double wallGain = wallLoss(room, cur.azimuthDeg, cur.distance).gain;
+    ft.energy = wallGain * wallGain / (criticalDistance * criticalDistance);
     late.setTargets(ft, n);
 
     float tailL[kChunk], tailR[kChunk];

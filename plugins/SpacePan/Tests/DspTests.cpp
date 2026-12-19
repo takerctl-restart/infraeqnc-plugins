@@ -949,6 +949,55 @@ void testPath()
     check(jump < 4 * steady, "path: changing the shape has no click", fmt("curvature %.2fx steady state (limit 4)", jump / steady));
 }
 
+// A source outside the room is heard through the wall, and its reflections enter where it meets the wall.
+void testOutsideRoom()
+{
+    const double fs = 48000;
+    const Room room = Room::fromSize(10); // the front wall is 7.8 m ahead of the listener
+
+    // Reflections arrive after the direct sound, wherever the source is.
+    double worst = 1e9;
+    for (double az : { 0.0, 45.0, 90.0 })
+        for (double dist : { 2.0, 9.0, 15.0, 20.0 })
+        {
+            std::array<TapTarget, kNumTaps> taps;
+            computeTaps(room, az, dist, 0.6, 0.35, fs, 0.0, 1.0, taps);
+            const double direct = std::max(taps[0].delay[0], taps[0].delay[1]);
+            for (int t = 1; t < kNumTaps; ++t)
+                worst = std::min({ worst, taps[(size_t) t].delay[0] - direct, taps[(size_t) t].delay[1] - direct });
+        }
+    check(worst > 0, "outside: reflections arrive after the direct sound", fmt("earliest gap %.1f samples", worst));
+
+    // Crossing the wall glides: no step in level from one centimetre to the next.
+    auto levels = [&](double dist) {
+        std::array<TapTarget, kNumTaps> taps;
+        computeTaps(room, 0.0, dist, 0.6, 0.35, fs, 0.0, 1.0, taps);
+        double refl = 0;
+        for (int t = 1; t < kNumTaps; ++t)
+            refl += (double) taps[(size_t) t].gain[0] * taps[(size_t) t].gain[0];
+        return std::pair { 20 * std::log10((double) taps[0].gain[0]), 10 * std::log10(refl) };
+    };
+    double step = 0;
+    for (double d = 7.0; d < 9.5; d += 0.01)
+    {
+        const auto a = levels(d), b = levels(d + 0.01);
+        step = std::max({ step, std::abs(b.first - a.first), std::abs(b.second - a.second) });
+    }
+    check(step < 0.3, "outside: crossing the wall changes the level smoothly", fmt("largest step %.2f dB per cm", step));
+
+    // Well outside, the direct sound is quieter and duller than at the same distance in a room big enough.
+    Params p = dryOnly(0, 0.6);
+    p.distance = 9.0;
+    p.roomSize = 10;
+    const Stereo out = impulse(p, fs, 4096);
+    p.roomSize = 20;
+    const Stereo in = impulse(p, fs, 4096);
+    const double lo = 10 * std::log10(bandEnergy(out, 500, fs) / bandEnergy(in, 500, fs));
+    const double hi = 10 * std::log10(bandEnergy(out, 8000, fs) / bandEnergy(in, 8000, fs));
+    check(lo < -8 && lo > -10 && hi < lo - 6, "outside: the wall makes the source quieter and duller",
+          fmt("%.1f dB at 500 Hz, %.1f dB at 8 kHz, against inside", lo, hi));
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -972,6 +1021,7 @@ int main(int argc, char** argv)
         { "DistanceMove", testDistanceMoveKeepsPitch },
         { "Doppler", testDoppler },
         { "Path", testPath },
+        { "OutsideRoom", testOutsideRoom },
     };
     const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
     for (const auto& [name, fn] : tests)
