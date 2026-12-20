@@ -95,7 +95,8 @@ export function mount(api) {
   const cabBtn = el.querySelector('.cd-cab .lamp');
   cabBtn.title = params[indexOf.cab].tip;
   const syncCab = () => cabBtn.setAttribute('aria-pressed', String(v('cab') > 0.5));
-  cabBtn.addEventListener('click', () => { set('cab', v('cab') > 0.5 ? 0 : 1); syncCab(); draw(); mark(); });
+  // A switch has no min and max, so it is set directly (clamping it would give NaN)
+  cabBtn.addEventListener('click', () => { setValue(indexOf.cab, v('cab') > 0.5 ? 0 : 1); syncCab(); draw(); mark(); });
   syncCab();
 
   // ---------- presets: one click loads one ----------
