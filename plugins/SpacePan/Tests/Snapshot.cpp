@@ -1,13 +1,20 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
 // Usage: SpacePanShot <outDir> <ClassID> [path]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
 // path: 0 Free, 1 Circle (default), 2 Line, to look at each shape
+//        SpacePanShot --parts <tools/parts/spacepan.json> <outDir> [path]
+//                     -> spacepan-parts.png and spacepan-parts.md, the numbered parts (Tests/Parts.h)
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "Parts.h"
 
 int main (int argc, char** argv)
 {
-    if (argc < 3) { std::puts ("usage: SpacePanShot <outDir> <ClassID>"); return 1; }
+    if (argc < 3) { std::puts ("usage: SpacePanShot <outDir> <ClassID> [path] | --parts <registry.json> <outDir> [path]"); return 1; }
     juce::ScopedJuceInitialiser_GUI init;
+    const bool partsMode = juce::String (argv[1]) == "--parts";
+    if (partsMode && argc < 4) { std::puts ("usage: SpacePanShot --parts <registry.json> <outDir> [path]"); return 1; }
+    if (partsMode) { argv[1] = argv[3]; argv[3] = argc > 4 ? argv[4] : nullptr; argc = argc > 4 ? 4 : 3; } // the rest as usual
+    const juce::File registry { partsMode ? juce::File (juce::String (argv[2])) : juce::File() };
     const juce::File dir { juce::String (argv[1]) };
     const juce::String cid (argv[2]);
     dir.createDirectory();
@@ -38,6 +45,17 @@ int main (int argc, char** argv)
         proc.processBlock (buf, midi);
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor()); // after the audio, so the scope has a trace
+
+    if (partsMode)
+    {
+        auto& editor = dynamic_cast<SpacePanEditor&> (*ed);
+        const auto pathName = juce::String (proc.state.getParameter ("path")->getCurrentValueAsText());
+        const int added = ix::partmap::write (editor, PartMapAccess::collect (editor), "SpacePan", registry, dir,
+                                              "Path " + pathName + juce::String::fromUTF8 (u8"、Position 30 %、ほかは初期の設定で、試しの音（330 Hz と 660 Hz）を通したところ"));
+        std::printf ("%d new part(s)\n", added);
+        ed.reset();
+        return 0;
+    }
 
     juce::PNGImageFormat png;
     auto save = [&] (float scale, const juce::String& file)

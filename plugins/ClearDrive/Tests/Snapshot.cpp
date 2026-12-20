@@ -1,17 +1,24 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
 // Usage: ClearDriveShot <outDir> <ClassID>   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
+//        ClearDriveShot --parts <tools/parts/cleardrive.json> <outDir>
+//                       -> cleardrive-parts.png and cleardrive-parts.md, the numbered parts (Tests/Parts.h)
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "Parts.h"
 
 int main (int argc, char** argv)
 {
-    if (argc < 3) { std::puts ("usage: ClearDriveShot <outDir> <ClassID>"); return 1; }
+    if (argc < 3) { std::puts ("usage: ClearDriveShot <outDir> <ClassID> | --parts <registry.json> <outDir>"); return 1; }
     juce::ScopedJuceInitialiser_GUI init;
-    const juce::File dir { juce::String (argv[1]) };
+    const bool partsMode = juce::String (argv[1]) == "--parts";
+    if (partsMode && argc < 4) { std::puts ("usage: ClearDriveShot --parts <registry.json> <outDir>"); return 1; }
+    const juce::File dir { juce::String (argv[partsMode ? 3 : 1]) };
     const juce::String cid (argv[2]);
     dir.createDirectory();
 
     ClearDriveProcessor proc;
+    if (partsMode) // the cabinet line shows only while Cab is on
+        if (auto* p = proc.state.getParameter (ParamId::cab)) p->setValueNotifyingHost (1.0f);
 
     const double fs = 48000.0;
     const int block = 512;
@@ -34,6 +41,17 @@ int main (int argc, char** argv)
         proc.processBlock (buf, midi);
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor()); // after the audio, so the scope has a trace
+
+    if (partsMode)
+    {
+        auto& editor = dynamic_cast<ClearDriveEditor&> (*ed);
+        const int added = ix::partmap::write (editor, PartMapAccess::collect (editor), "ClearDrive",
+                                              juce::File (juce::String (argv[2])), dir,
+                                              juce::String::fromUTF8 (u8"初期の設定で Cab を入れ、試しの音（330 Hz と 660 Hz）を通したところ"));
+        std::printf ("%d new part(s)\n", added);
+        ed.reset();
+        return 0;
+    }
 
     juce::PNGImageFormat png;
     auto save = [&] (float scale, const juce::String& file)

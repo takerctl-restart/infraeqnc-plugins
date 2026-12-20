@@ -29,6 +29,7 @@ private:
     void save();
     void remove();
 
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     ClearDriveProcessor& proc;
     juce::ListBox list { "Presets", this };
     juce::TextButton saveButton { "Save" }, deleteButton { "Delete" }, folderButton { "Folder" };
@@ -82,6 +83,7 @@ private:
     void timerCallback() override;
     bool updateSpectrum(); // true when there is something new to draw
 
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     ClearDriveProcessor& proc;
     Item hover = Item::None, grab = Item::None;
     juce::Point<float> downAt;
@@ -109,6 +111,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     ClearDriveProcessor& proc;
     ix::LookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };

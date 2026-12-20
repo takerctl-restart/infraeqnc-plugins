@@ -48,6 +48,7 @@ private:
     void dragTo(juce::Point<float> screen);
     void timerCallback() override { repaint(); }
 
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     SpacePanProcessor& proc;
     juce::RangedAudioParameter *aAz, *aDist, *bAz, *bDist, *position, *roomSize;
     Grab grab = Grab::None;
@@ -74,6 +75,7 @@ private:
     };
     void pathChanged(int index);
 
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     SpacePanProcessor& proc;
     ix::LookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
