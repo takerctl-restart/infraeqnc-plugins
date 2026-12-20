@@ -7,6 +7,8 @@
 //   plug_key(connected)      1 = buffers 4 and 5 carry the other track; 0 = no sidechain (as in the plugin)
 //   plug_meter(i)            set s (0 Full .. 3 High): 3s = gain change dB, 3s+1 = self level dB, 3s+2 = key level dB;
 //                            12 = output peak and 13 = limiter gain since the last read (linear)
+//   plug_curve(set, mode, x) the band's static curve (rc::staticGainDb) with that set's values and the given
+//                            mode, for the equivalence check of the demo's graph (wasm/equiv/gain-curve.mjs)
 
 #include "RelativeCompDSP.h"
 
@@ -101,6 +103,13 @@ PLUG_EXPORT ("plug_process") void plug_process (int n)
     engine.process (buf[2], buf[3], keyConnected ? buf[4] : nullptr, keyConnected ? buf[5] : nullptr, n);
     outPeak = std::max (outPeak, (float) engine.takeOutPeak());
     limGain = std::min (limGain, (float) engine.takeLimiterGain());
+}
+
+PLUG_EXPORT ("plug_curve") double plug_curve (int s, int mode, double x)
+{
+    auto b = setRef (std::clamp (s, 0, 3));
+    b.mode = mode;
+    return rc::staticGainDb (b, x);
 }
 
 PLUG_EXPORT ("plug_meter") float plug_meter (int i)

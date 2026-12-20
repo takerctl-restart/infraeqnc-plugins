@@ -95,12 +95,13 @@ int main (int argc, char** argv)
         {
             setParam (p, "bandMode", 1);
             setParam (p, "low_mode", 1);
+            setParam (p, "mid_mode", 2);
             setParam (p, "hpf", 30.0f);
         }, juce::String (argv[3]));
         return 0;
     }
 
-    shoot (dir, "full_comp", [] (RelativeCompProcessor& p) { setParam (p, "full_thresh", -30.0f); setParam (p, "output", 12.0f); setParam (p, "lpfSlope", 0); setParam (p, "lpf", 8000.0f); });
+    shoot (dir, "full_comp", [] (RelativeCompProcessor& p) { setParam (p, "bandMode", 0); setParam (p, "full_thresh", -30.0f); setParam (p, "output", 12.0f); setParam (p, "lpfSlope", 0); setParam (p, "lpf", 8000.0f); });
     shoot (dir, "band3_duck", [] (RelativeCompProcessor& p)
     {
         setParam (p, "bandMode", 1);
@@ -112,6 +113,7 @@ int main (int argc, char** argv)
         setParam (p, "lpf", 9000.0f);
         setParam (p, "lpfSlope", 2);
     });
+    shoot (dir, "full_ride", [] (RelativeCompProcessor& p) { setParam (p, "bandMode", 0); setParam (p, "full_mode", 2); });
     shoot (dir, "band3_linked", [] (RelativeCompProcessor& p)
     {
         setParam (p, "bandMode", 1);

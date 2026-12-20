@@ -1,8 +1,8 @@
 // RelativeComp's window for the demo: the same layout and behaviour as the VST3 editor
-// (plugins/RelativeComp/Source/PluginEditor.cpp), drawn at the plugin's own size (1040 x 738) and
+// (plugins/RelativeComp/Source/PluginEditor.cpp), drawn at the plugin's own size (1080 x 724) and
 // scaled to the page. Mounted by demo.js through manifest.json "ui".
 
-const W = 1040, H = 738;
+const W = 1080, H = 724;
 const SETS = ['full_', 'low_', 'mid_', 'high_'];
 const SET_NAMES = ['Full', 'Low', 'Mid', 'High'];
 const COMP = 0, DUCK = 1, RIDE = 2;
@@ -18,6 +18,21 @@ const KNOBS = [
   { id: 'attack', name: 'Attack', tip: '音量の変化に反応する速さです。短いほど立ち上がりに素早く反応します' },
   { id: 'release', name: 'Release', tip: '元に戻るまでの速さです' },
 ];
+// The band's static curve, as rc::staticGainDb (plugins/RelativeComp/Source/RelativeCompDSP.h):
+// b holds one set's values by their parameter names without the prefix; x is what the mode measures
+// (Comp the band's own level, Duck key - self, Ride self - key). Checked against the WebAssembly build
+// by wasm/equiv/gain-curve.mjs.
+function kneeCurve(x, t, ratio, knee) {
+  const slope = 1 / Math.max(1, ratio) - 1, over = x - t;
+  if (knee > 0 && 2 * Math.abs(over) <= knee) return (slope * (over + knee * 0.5) * (over + knee * 0.5)) / (2 * knee);
+  return over > 0 ? slope * over : 0;
+}
+export function staticGainDb(b, x) {
+  if (b.mode === COMP) return Math.max(-b.maxCut, kneeCurve(x, b.thresh, b.ratio, b.knee));
+  if (b.mode === DUCK) return Math.max(-b.maxCut, kneeCurve(x, b.duckThresh, b.duckRatio, b.knee));
+  return Math.min(b.maxBoost, Math.max(-b.maxCut, b.amount * (b.target - x)));
+}
+
 const knobIdsFor = (mode) => mode === DUCK ? ['duckRatio', 'knee', 'attack', 'release']
   : mode === RIDE ? ['amount', 'attack', 'release'] : ['ratio', 'knee', 'attack', 'release'];
 // The same wording as the VST3 (plugins/RelativeComp/Source/PluginEditor.cpp)
@@ -34,12 +49,15 @@ const TIP = {
   bandMode: ['全体をまとめて処理します', 'Low・Mid・High に分けて、帯域ごとに処理します'],
   level: '白い棒は自分のトラック、桃色の棒は Sidechain の音量です',
   diff: '自分のトラックと Sidechain の音量差です',
+  curve: ['入る音量と出る音量の関係です。白い点は今の音の位置です',
+    'Sidechain と自分の差に対して、下げる量の形です。白い点は今の位置です',
+    '自分と Sidechain の差に対して、上げ下げする量の形です。白い点は今の位置です'],
   output: '出力の音量です',
   divider: '帯域の分け目です',
   hpf: 'ハイパスフィルターの周波数です',
   lpf: 'ローパスフィルターの周波数です',
   slope: 'フィルターの効き具合です',
-  spectrum: '白い線は自分のトラック、桃色の線は Sidechain のスペクトルです。太い線は音量の変化です',
+  spectrum: '灰色は入る音、白い線は出る音、桃色の線は Sidechain です。太い線は音量の変化です',
   link: 'Mid と High の設定を Low と共通にします。On とモードはバンドごとに選べます',
   lookahead: '5 ms 先読みして、立ち上がりも逃さず抑えます。音が 5 ms 遅れますが、DAW が補正します',
   weighting: 'Full の Ride で、耳の感じ方に近い重みで音量を測ります',
@@ -240,9 +258,10 @@ export function mount(api) {
   // ---------- spectrum ----------
   const NUM = 320, FFT = 4096;
   const pointFreq = (p) => 20 * Math.pow(1000, p / (NUM - 1));
-  const spec = place(make('rc-spectrum'), 12, 40, 938, 250);
+  const MAIN_W = W - 24 - 84 - 8, SPEC_H = 232;        // spectrum and band area width; the right column is 84
+  const spec = place(make('rc-spectrum'), 12, 40, MAIN_W, SPEC_H);
   const specPrep = canvasIn(spec);
-  const selfDb = new Float32Array(NUM).fill(-150), keyDb = new Float32Array(NUM).fill(-150);
+  const selfDb = new Float32Array(NUM).fill(-150), keyDb = new Float32Array(NUM).fill(-150), outDb = new Float32Array(NUM).fill(-150);
   let keyConnected = false, sampleRate = 48000;
   let grab = { what: 'none' }, grabStart = 0, grabStartY = 0, tagPos = { x: 0, y: 0 };
   const plot = () => ({ x: 1, y: 1, w: spec.offsetWidth - 2, h: spec.offsetHeight - 2 - 17 });
@@ -431,10 +450,11 @@ export function mount(api) {
 
     const specY = (db) => r.y + r.h - clamp((db + 90) / 90, 0, 1) * r.h;
     const path = (d, yOf) => { g.beginPath(); for (let i = 0; i < NUM; i++) { const x = r.x + (r.w * i) / (NUM - 1); i ? g.lineTo(x, yOf(d[i])) : g.moveTo(x, yOf(d[0])); } };
+    // The input as a grey fill, the output as a white line over it, the key in pink
     path(selfDb, specY); g.lineTo(r.x + r.w, r.y + r.h); g.lineTo(r.x, r.y + r.h); g.closePath();
-    g.fillStyle = 'rgba(255,255,255,0.13)'; g.fill();
-    path(selfDb, specY); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1; g.stroke();
-    if (keyConnected) { path(keyDb, specY); g.strokeStyle = rgba(C.key, 0.9); g.lineWidth = 1.4; g.stroke(); }
+    g.fillStyle = rgba(C.dim, 0.2); g.fill();
+    if (keyConnected) { path(keyDb, specY); g.strokeStyle = rgba(C.key, 0.85); g.lineWidth = 1.3; g.stroke(); }
+    path(outDb, specY); g.strokeStyle = rgba(C.text, 0.8); g.lineWidth = 1.2; g.stroke();
 
     g.setLineDash([6, 4]); g.lineWidth = 1.6;
     for (let s = three ? 1 : 0; s <= (three ? 3 : 0); s++) {
@@ -484,22 +504,32 @@ export function mount(api) {
   }
 
   // ---------- output strip: peak meter, limiter gain reduction, ceiling ----------
-  const strip = place(make('rc-strip'), 958, 40, 58, 250);
-  const meterBox = place(make('rc-out-meter', strip), 0, 0, 58, 186);
+  // Right column: output meter with the limiter, then the Output knob
+  const RIGHT_X = 12 + MAIN_W + 8, METER_H = SPEC_H - 2;
+  const strip = place(make('rc-strip'), RIGHT_X + 6, 40, 72, SPEC_H + 62);
+  const meterBox = place(make('rc-out-meter', strip), 0, 0, 72, METER_H);
   const meterPrep = canvasIn(meterBox);
   const ceilingField = numberField(strip, C.band[0]);
-  place(ceilingField.el, 0, 192, 58, 32);
+  place(ceilingField.el, 0, METER_H + 6, 72, 32);
   ceilingField.bind('ceiling', 'Ceiling', TIP.ceiling);
   meterBox.title = TIP.strip;
   const limitBtn = lampButton(strip, 'Limit', 'limit', TIP.limit);
-  place(limitBtn.el, 0, 228, 58, 22);
+  place(limitBtn.el, 0, METER_H + 42, 72, 22);
+  const outRule = place(make('rc-line'), RIGHT_X, 40 + SPEC_H + 62 + 12, 84, 1);
+  outRule.style.background = C.edge;
+  const outKnob = api.makeKnob('output');
+  outKnob.classList.add('rc-knob', 'rc-out-knob');
+  outKnob.title = TIP.output;
+  outKnob.style.setProperty('--arc', css.getPropertyValue('--ix-arc').trim() || '#c9cacc');
+  win.append(outKnob);
+  place(outKnob, RIGHT_X, 40 + SPEC_H + 62 + 23, 84, 92);
   const TOP = 6, BOTTOM = -36;
   const yFor = (db, h) => h - ((clamp(db, BOTTOM, TOP) - BOTTOM) / (TOP - BOTTOM)) * h;
   let peakDb = -100, grDb = 0;
   drag(meterBox, {
     typed: () => 'ceiling',
-    down: (pt) => set('ceiling', BOTTOM + ((186 - pt.y) / 186) * (TOP - BOTTOM)),
-    move: (pt) => set('ceiling', BOTTOM + ((186 - pt.y) / 186) * (TOP - BOTTOM)),
+    down: (pt) => set('ceiling', BOTTOM + ((METER_H - pt.y) / METER_H) * (TOP - BOTTOM)),
+    move: (pt) => set('ceiling', BOTTOM + ((METER_H - pt.y) / METER_H) * (TOP - BOTTOM)),
     dbl: () => reset('ceiling'),
   });
   function drawStrip() {
@@ -519,12 +549,64 @@ export function mount(api) {
   }
 
   // ---------- band columns ----------
+  const AREA = { x: 12, y: 40 + SPEC_H + 10, w: MAIN_W, h: H - 12 - 40 - 8 - (40 + SPEC_H + 10) };
+  const TOP_H = 266, KNOB_GAP = 8;   // Full, and 3 Band while linked: the knobs sit in their own panel below
+
+  // The band's curve (display only)
+  function curveGraph(parent, colour) {
+    const node = make('rc-curve', parent);
+    const prep = canvasIn(node);
+    return {
+      el: node,
+      draw(b, x, xOk, active) {
+        const { g, w, h } = prep();
+        g.fillStyle = C.well; g.fillRect(0, 0, w, h);
+        const comp = b.mode === COMP;
+        const xLo = comp ? -60 : -24, xHi = comp ? 0 : 24, yLo = comp ? -60 : -24, yHi = comp ? 0 : 12;
+        const ax = 5, ay = 5, aw = w - 10, ah = h - 10 - 14;
+        const px = (v) => ax + ((v - xLo) / (xHi - xLo)) * aw;
+        const py = (v) => ay + ah - ((clamp(v, yLo, yHi) - yLo) / (yHi - yLo)) * ah;
+        const yOf = (v) => { const gdb = staticGainDb(b, v); return comp ? v + gdb : gdb; };
+        g.setLineDash([3, 3]); g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.16)';
+        g.beginPath();
+        if (comp) { g.moveTo(px(xLo), py(yLo)); g.lineTo(px(xHi), py(yHi)); } else { g.moveTo(ax, py(0)); g.lineTo(ax + aw, py(0)); }
+        g.stroke();
+        const at = comp ? b.thresh : b.mode === DUCK ? b.duckThresh : b.target;
+        g.strokeStyle = rgba(colour, 0.55);
+        g.beginPath(); g.moveTo(px(at), ay); g.lineTo(px(at), ay + ah); g.stroke();
+        g.setLineDash([]);
+        g.font = '10.5px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillStyle = C.dim;
+        const name = b.mode === RIDE ? 'Target' : 'Thr', left = px(at) > ax + aw - 44;
+        g.textAlign = left ? 'right' : 'left';
+        g.fillText(name, left ? px(at) - 4 : px(at) + 4, ay + 6);
+        g.beginPath();
+        for (let i = 0; i <= 96; i++) { const v = xLo + ((xHi - xLo) * i) / 96; i ? g.lineTo(px(v), py(yOf(v))) : g.moveTo(px(v), py(yOf(v))); }
+        g.strokeStyle = rgba(colour, active ? 1 : 0.35); g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+        if (xOk && active) {
+          const v = clamp(x, xLo, xHi);
+          g.fillStyle = C.text; g.beginPath(); g.arc(px(v), py(yOf(v)), 4, 0, 2 * Math.PI); g.fill();
+        }
+        g.fillStyle = C.dim; g.textAlign = 'left';
+        g.fillText(comp ? '入る音量' : b.mode === DUCK ? 'Sidechain − 自分' : '自分 − Sidechain', 5, h - 8.5);
+        g.textAlign = 'right';
+        g.fillText(comp ? '出る音量' : '音量の変化', w - 5, h - 8.5);
+      },
+    };
+  }
+
+  function panel(g, x, y, w, h, colour, on) {
+    g.fillStyle = C.panel; g.fillRect(x, y, w, h);
+    g.strokeStyle = C.edge; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    g.fillStyle = rgba(colour, on ? 1 : 0.3); g.fillRect(x + 6, y + 1, w - 12, 4);
+  }
+
   function bandColumn(s) {
     const colour = C.band[s];
     const node = make('rc-col');
     const prep = canvasIn(node);
-    const onBtn = lampButton(node, 'On', SETS[s] + 'on', TIP.on);
+    const onBtn = lampButton(node, SET_NAMES[s], SETS[s] + 'on', TIP.on);   // the lamp and the band's name
     const mode = segmented(node, SETS[s] + 'mode', ['Comp', 'Duck', 'Ride'], colour, TIP.mode);
+    const graph = curveGraph(node, colour);
     const level = markerMeter(node, -90, 0, false, TIP.level), diff = markerMeter(node, -24, 24, true, TIP.diff);
     const levelF = numberField(node, colour), diffF = numberField(node, colour), gainF = numberField(node, colour),
       cutF = numberField(node, colour), boostF = numberField(node, colour);
@@ -548,32 +630,46 @@ export function mount(api) {
         if (m === COMP) { level.bind(pre + 'thresh', colour, 'above'); levelF.bind(pre + 'thresh', 'Threshold', TIP.thresh); }
         else { level.bind(pre + 'floor', colour, 'below'); levelF.bind(pre + 'floor', 'Floor', TIP.floor); }
         level.setCaption('Level');
-        if (m === DUCK) { diff.bind(pre + 'duckThresh', colour, 'above'); diff.setCaption('Key − Self'); diffF.bind(pre + 'duckThresh', 'Duck Thr', TIP.duckThr); }
-        else if (m === RIDE) { diff.bind(pre + 'target', colour, 'none'); diff.setCaption('Self − Key'); diffF.bind(pre + 'target', 'Target', TIP.target); }
+        if (m === DUCK) { diff.bind(pre + 'duckThresh', colour, 'above'); diff.setCaption('Sidechain − 自分'); diffF.bind(pre + 'duckThresh', 'Duck Thr', TIP.duckThr); }
+        else if (m === RIDE) { diff.bind(pre + 'target', colour, 'none'); diff.setCaption('自分 − Sidechain'); diffF.bind(pre + 'target', 'Target', TIP.target); }
         diff.el.hidden = diffF.el.hidden = m === COMP;
         gainF.bind(pre + 'gain', 'Gain', TIP.gain); cutF.bind(pre + 'maxCut', 'Max Cut', TIP.maxCut); boostF.bind(pre + 'maxBoost', 'Max Boost', TIP.maxBoost);
         boostF.el.hidden = m !== RIDE;
+        graph.el.title = TIP.curve[m];
 
-        const wide = w > 600;
-        let rx = 10, ry = 14, rw = w - 20, rh = h - 24;
-        const lw = wide ? 380 : rw;
-        geo.name = [rx, ry, 56, 26];
-        place(mode.el, rx + lw - 156, ry, 156, 26);
-        place(onBtn.el, rx + lw - 156 - 8 - 52, ry, 52, 26);
-        geo.number = [rx, ry + 32, 140, 44];
-        geo.hist = [rx + 148, ry + 32, lw - 148, 44];
-        let ly = ry + 32 + 44 + 8;
-        place(levelF.el, rx + lw - 98, ly, 98, 32); place(level.el, rx, ly, lw - 98 - 6, 32);
-        ly += 38;
-        place(diffF.el, rx + lw - 98, ly, 98, 32); place(diff.el, rx, ly, lw - 98 - 6, 32);
-        ly += 40;
-        const n = m === RIDE ? 3 : 2, fw = (lw - 6 * (n - 1)) / n;
-        [gainF, cutF, boostF].slice(0, n).forEach((f, i) => place(f.el, rx + i * (fw + 6), ly, fw, 32));
-        ly += 40;
+        const wide = w > 600;   // Full: one band across the width, its knobs in a panel below
+        const topH = wide ? TOP_H : h;
+        geo.top = [0, 0, w, topH];
+        geo.knobs = wide ? [0, TOP_H + KNOB_GAP, w, h - TOP_H - KNOB_GAP] : null;
+        const rx = 10, rw = w - 20;
+        let ry = 14;
+        place(mode.el, rx + rw - 156, ry, 156, 26);
+        place(onBtn.el, rx, ry, 90, 26);
+        ry += 32;
+        const fieldW = 98, rowH = 30;
+        let lx, lw, ly;
+        if (wide) {
+          geo.number = [rx, ry, 200, 44];
+          geo.hist = [rx, ry + 50, 200, topH - 10 - ry - 50];
+          place(graph.el, rx + rw - 260, ry, 260, topH - 10 - ry);
+          lx = rx + 214; lw = rw - 214 - 274; ly = ry;
+        } else {
+          geo.number = [rx, ry, 128, 44];
+          geo.hist = [rx, ry + 44, 128, 56];
+          place(graph.el, rx + 138, ry, rw - 138, 100);
+          lx = rx; lw = rw; ly = ry + 108;
+        }
+        place(levelF.el, lx + lw - fieldW, ly, fieldW, rowH); place(level.el, lx, ly, lw - fieldW - 6, rowH);
+        ly += rowH + 6;
+        place(diffF.el, lx + lw - fieldW, ly, fieldW, rowH); place(diff.el, lx, ly, lw - fieldW - 6, rowH);
+        ly += rowH + 8;
+        const fw = (lw - 12) / 3;   // same width in every mode, so the fields line up across bands
+        [gainF, cutF, boostF].forEach((f, i) => place(f.el, lx + i * (fw + 6), ly, fw, rowH));
+        ly += rowH + 8;
         if (showKnobs) {
           const ks = knobIdsFor(m).map((id) => knobs[id]);
-          if (wide) placeRow(ks, rx + lw + 24, ry, rw - lw - 24, rh, 110, 104);
-          else placeRow(ks, rx, ly, lw, ry + rh - ly, 110, 104);
+          if (wide) { const [, ky, , kh] = geo.knobs; placeRow(ks, 12, ky + 8, w - 24, kh - 16, 104, 104); }
+          else placeRow(ks, lx, ly, lw, h - 10 - ly, 110, 104);
         }
       },
       sync() {
@@ -585,14 +681,19 @@ export function mount(api) {
         if (m === DUCK) diff.setValues(keyLevel - mainDb, keyOk && selfOk, 0, false, false);
         else if (m === RIDE) diff.setValues(mainDb - keyLevel, keyOk && selfOk, 0, false, false);
         level.draw(); if (m !== COMP) diff.draw();
-        const { g, w, h } = prep();
         const on = c.isOn();
-        g.fillStyle = C.panel; g.fillRect(0, 0, w, h);
-        g.strokeStyle = C.edge; g.lineWidth = 1; g.strokeRect(0.5, 0.5, w - 1, h - 1);
-        g.fillStyle = rgba(colour, on ? 1 : 0.3); g.fillRect(6, 1, w - 12, 4);
+        // The curve uses the values this column edits (Low's while linked) with the column's own mode
+        const pre = SETS[source];
+        const b = Object.fromEntries(['thresh', 'ratio', 'knee', 'duckThresh', 'duckRatio', 'target', 'amount', 'maxCut', 'maxBoost'].map((k) => [k, val(pre + k)]));
+        b.mode = m;
+        const now = m === COMP ? mainDb : m === DUCK ? keyLevel - mainDb : mainDb - keyLevel;
+        graph.draw(b, now, m === COMP ? selfOk : keyOk && selfOk, on);
+
+        const { g, w, h } = prep();
+        g.clearRect(0, 0, w, h);
+        panel(g, ...geo.top, colour, on);
+        if (geo.knobs) panel(g, ...geo.knobs, colour, on);
         g.textBaseline = 'middle'; g.textAlign = 'left';
-        g.fillStyle = C.text; g.font = 'bold 15px system-ui, sans-serif';
-        g.fillText(SET_NAMES[s], geo.name[0], geo.name[1] + 13);
         g.fillStyle = on ? C.text : C.dim; g.font = 'bold 30px system-ui, sans-serif';
         g.fillText(signedDb(total), geo.number[0], geo.number[1] + 23);
         const [hx, hy, hw, hh] = geo.hist, cy = hy + hh / 2;
@@ -615,53 +716,34 @@ export function mount(api) {
   const linkedBox = make('rc-linked');
   const linkedPrep = canvasIn(linkedBox);
   const linkedKnobs = Object.fromEntries(KNOBS.map((k) => [k.id, knob(linkedBox, 1, k, C.shared)]));
+  // The bands can use different modes while sharing these knobs, so name the mode a knob belongs to
+  linkedKnobs.ratio.querySelector('.knob-label').textContent = 'Comp Ratio';
+  linkedKnobs.amount.querySelector('.knob-label').textContent = 'Ride Amount';
   function layoutLinked(x, y, w, h) {
     place(linkedBox, x, y, w, h);
     Object.values(linkedKnobs).forEach((k) => { k.hidden = true; });
     const used = [false, false, false];
     for (let s = 1; s <= 3; s++) used[columns[s].getMode()] = true;
     const ids = KNOBS.map((k) => k.id).filter((id) => used.some((u, m) => u && knobIdsFor(m).includes(id)));
-    placeRow(ids.map((id) => linkedKnobs[id]), 12, 16, w - 24, h - 28, 120, 104);
+    placeRow(ids.map((id) => linkedKnobs[id]), 12, 8, w - 24, h - 16, 120, 104);
     const { g, w: cw, h: ch } = linkedPrep();
-    g.fillStyle = C.panel; g.fillRect(0, 0, cw, ch);
-    g.strokeStyle = C.edge; g.lineWidth = 1; g.strokeRect(0.5, 0.5, cw - 1, ch - 1);
-    g.fillStyle = C.shared; g.fillRect(6, 1, cw - 12, 4);
+    panel(g, 0, 0, cw, ch, C.shared, true);
   }
 
   // ---------- footer ----------
+  const FOOT_Y = H - 12 - 40 + 7;
   const footLine = place(make('rc-line'), 12, H - 56, W - 24, 1);
   footLine.style.background = C.edge;
   const bandMode = segmented(win, 'bandMode', ['Full', '3 Band'], C.text, TIP.bandMode);
-  place(bandMode.el, 12, 693, 150, 26);
+  place(bandMode.el, 12, FOOT_Y, 150, 26);
   const linkBtn = lampButton(win, 'Link', 'link', TIP.link);
-  place(linkBtn.el, 178, 693, 64, 26);
+  place(linkBtn.el, 178, FOOT_Y, 64, 26);
   const laBtn = lampButton(win, 'Lookahead', 'lookahead', TIP.lookahead);
-  place(laBtn.el, 242, 693, 100, 26);
-  const latencyEl = place(make('rc-latency'), 342, 693, 64, 26);
+  place(laBtn.el, 242, FOOT_Y, 100, 26);
+  const latencyEl = place(make('rc-latency'), 342, FOOT_Y, 64, 26);
   const wtBtn = lampButton(win, 'Ride Weighting', 'weighting', TIP.weighting);
-  place(wtBtn.el, 414, 693, 136, 26);
-  const outLabel = place(make('rc-out-label'), 658, 693, 56, 26);
-  outLabel.textContent = 'Output';
-  const outSlider = place(make('rc-hslider'), 714, 693, 126, 26);
-  outSlider.setAttribute('role', 'slider'); outSlider.tabIndex = 0; outSlider.setAttribute('aria-label', 'Output');
-  outSlider.title = TIP.output;
-  outSlider.innerHTML = '<div class="rc-hs-track"><div class="rc-hs-fill"></div></div><div class="rc-hs-thumb"></div>';
-  const outField = numberField(win, C.text);
-  place(outField.el, 840, 693, 64, 26);
-  outField.el.classList.add('rc-field-flat');
-  outField.bind('output', 'Output', TIP.output);
-  const outNorm = (pt) => clamp((pt.x - 6) / (outSlider.offsetWidth - 12), 0, 1);
-  drag(outSlider, {
-    typed: () => 'output',
-    down: (pt) => set('output', fromNorm(params[P('output')], outNorm(pt))),
-    move: (pt) => set('output', fromNorm(params[P('output')], outNorm(pt))),
-    dbl: () => reset('output'),
-  });
-  outSlider.addEventListener('keydown', (e) => {
-    const k = { ArrowRight: 0.5, ArrowUp: 0.5, ArrowLeft: -0.5, ArrowDown: -0.5 }[e.key];
-    if (k) { e.preventDefault(); set('output', val('output') + k); }
-  });
-  const scLamp = place(make('rc-sc'), 920, 693, 96, 26);
+  place(wtBtn.el, 414, FOOT_Y, 136, 26);
+  const scLamp = place(make('rc-sc'), W - 12 - 96, FOOT_Y, 96, 26);
   scLamp.innerHTML = '<span class="rc-sc-dot"></span>Sidechain';
   const head = place(make('rc-head'), 16, 0, W - 32, 40);
   head.innerHTML = '<span class="ix-name">RelativeComp</span><span class="ix-brand">infræqnc</span>';
@@ -680,11 +762,11 @@ export function mount(api) {
       columns[2].setParamSource(link ? 1 : 2);
       columns[3].setParamSource(link ? 1 : 3);
       linkedBox.hidden = !link;
-      if (!three) columns[0].layout(12, 300, 1004, 378);
+      if (!three) columns[0].layout(AREA.x, AREA.y, AREA.w, AREA.h);
       else {
-        const colH = link ? 232 : 378, w = (1004 - 20) / 3;
-        for (let b = 0; b < 3; b++) columns[b + 1].layout(12 + b * (w + 10), 300, w, colH);
-        if (link) layoutLinked(12, 540, 1004, 138);
+        const colH = link ? TOP_H : AREA.h, w = (AREA.w - 20) / 3;
+        for (let b = 0; b < 3; b++) columns[b + 1].layout(AREA.x + b * (w + 10), AREA.y, w, colH);
+        if (link) layoutLinked(AREA.x, AREA.y + TOP_H + KNOB_GAP, AREA.w, AREA.h - TOP_H - KNOB_GAP);
       }
       // Low's column and the shared box have their own knobs for the same low_* parameters:
       // the ones coming into view may show a value set through the others
@@ -694,10 +776,7 @@ export function mount(api) {
     bandMode.sync(); linkBtn.sync(); laBtn.sync(); wtBtn.sync(); limitBtn.sync();
     linkBtn.el.disabled = !three;
     wtBtn.el.disabled = three || columns[0].getMode() !== RIDE;
-    ceilingField.sync(); outField.sync();
-    const n = toNorm(params[P('output')], val('output'));
-    outSlider.querySelector('.rc-hs-fill').style.width = `${n * 100}%`;
-    outSlider.querySelector('.rc-hs-thumb').style.left = `calc(${n * 100}% - ${n * 12}px)`;
+    ceilingField.sync();
     latencyEl.textContent = latency > 0 ? `${latency} smp` : '';
     scLamp.classList.toggle('is-on', keyConnected);
     drawSpectrum();
@@ -721,6 +800,7 @@ export function mount(api) {
       keyConnected = d.analyser.keyConnected;
       analyse(d.analyser.self, selfDb);
       analyse(d.analyser.key, keyDb);
+      if (d.analyser.out) analyse(d.analyser.out, outDb);
     }
     update();
   };

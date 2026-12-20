@@ -101,6 +101,26 @@ private:
 };
 
 //==============================================================================
+// The band's static curve (display only): for the level the mode measures, how much the band turns down
+// or up. Comp is drawn as input against output; Duck and Ride as the measured difference against the
+// gain change. The white dot is where the sound is now.
+class CurveGraph final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    CurveGraph() { setInterceptsMouseClicks (true, false); }
+    void setColour (juce::Colour c) { colour = c; }
+    // x: the measured value now (valid only when xOk)
+    void update (const rc::BandParams&, double x, bool xOk, bool active);
+    void paint (juce::Graphics&) override;
+
+private:
+    rc::BandParams p;
+    juce::Colour colour;
+    double x = 0;
+    bool xOk = false, active = true;
+};
+
+//==============================================================================
 // All knobs of one parameter set; the owner decides which are visible and where.
 struct KnobSet
 {
@@ -159,7 +179,7 @@ private:
     float slopeAngle (float dbPerOct) const;
     Hit grabAt (juce::Point<float>) const;
     juce::RangedAudioParameter* paramFor (const Hit&) const;
-    void analyse (const std::vector<float>& ring, std::array<float, numPoints>& out);
+    void analyse (const std::vector<float>& ring, int pos, std::array<float, numPoints>& out);
     static float valueOf (juce::RangedAudioParameter* p) { return p->convertFrom0to1 (p->getValue()); }
 
     RelativeCompProcessor& proc;
@@ -171,9 +191,9 @@ private:
     juce::dsp::FFT fft { fftOrder };
     juce::dsp::WindowingFunction<float> window { (size_t) fftSize, juce::dsp::WindowingFunction<float>::hann, false };
 
-    std::vector<float> ringSelf, ringKey, pullSelf, pullKey, fftBuf;
-    int ringPos = 0;
-    std::array<float, numPoints> selfDb {}, keyDb {}, gainDb {};
+    std::vector<float> ringSelf, ringKey, ringOut, pullSelf, pullKey, pullOut, fftBuf;
+    int ringPos = 0, outPos = 0;
+    std::array<float, numPoints> selfDb {}, keyDb {}, outDb {}, gainDb {};
 
     bool threeBand = false, linked = false;
     float f1 = 120, f2 = 2500;
@@ -222,6 +242,8 @@ public:
 
     void refresh();                     // editor timer
     void setShowKnobs (bool);           // false while linked (shared knobs are shown instead)
+    // Full: the knobs sit in their own panel under the band, like the shared knobs while linked
+    static constexpr int topHeight = 266, knobGap = 8;
     void setParamSource (int set);      // which set the marker/number controls edit (Low while linked)
     int getMode() const   { return modeSel.getIndex(); }
     bool isOn() const     { return onButton.getToggleState(); }
@@ -236,9 +258,10 @@ private:
     RelativeCompProcessor& proc;
     const int set;
     const juce::Colour colour;
-    juce::ToggleButton onButton { "On" };
+    juce::ToggleButton onButton;          // the lamp and the band's name
     std::unique_ptr<ButtonAtt> onAtt;
     Segmented modeSel;
+    CurveGraph curve;
     KnobSet knobs;
     MarkerMeter levelMeter { -90.0f, 0.0f, false }, diffMeter { -24.0f, 24.0f, true };
     NumberField levelField, diffField, gainField, cutField, boostField;
@@ -250,7 +273,7 @@ private:
     float totalDb = 0, mainDb = -150, keyDb = -150;
     std::array<float, 150> history {};
     int histPos = 0;
-    juce::Rectangle<int> nameArea, numberArea, histArea;
+    juce::Rectangle<int> numberArea, histArea, topPanel, knobPanel;
 };
 
 //==============================================================================
@@ -297,6 +320,7 @@ private:
     std::unique_ptr<ButtonAtt> linkAtt, lookaheadAtt, weightingAtt;
     ix::Slider output;
     juce::Label outputLabel;
+    juce::Rectangle<int> outputRule;
     std::unique_ptr<SliderAtt> outputAtt;
 
     bool shownThreeBand = false, shownLinked = false, layoutDone = false;

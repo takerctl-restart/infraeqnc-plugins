@@ -367,6 +367,19 @@ inline double kneeCurve (double x, double t, double ratio, double knee)
     return over > 0.0 ? slope * over : 0.0;
 }
 
+// The gain (dB) a band settles at for a steady input, before attack/release and makeup.
+// x is what the mode measures: Comp the band's own level, Duck key - main, Ride main - key.
+// (Floor and Ride's holds are left out: they decide whether the band follows this curve, not its shape.)
+inline double staticGainDb (const BandParams& p, double x)
+{
+    switch (p.mode)
+    {
+        case Comp: return std::max (-(double) p.maxCutDb, kneeCurve (x, p.threshDb, p.ratio, p.kneeDb));
+        case Duck: return std::max (-(double) p.maxCutDb, kneeCurve (x, p.duckThreshDb, p.duckRatio, p.kneeDb));
+        default:   return std::clamp ((double) p.amount * (p.targetDb - x), -(double) p.maxCutDb, (double) p.maxBoostDb);
+    }
+}
+
 class BandDynamics
 {
 public:
@@ -408,11 +421,10 @@ public:
             switch (p.mode)
             {
                 case Comp:
-                    target = std::max (-(double) p.maxCutDb, kneeCurve (lm, p.threshDb, p.ratio, p.kneeDb));
+                    target = staticGainDb (p, lm);
                     break;
                 case Duck:
-                    target = lmf < p.floorDb ? 0.0
-                           : std::max (-(double) p.maxCutDb, kneeCurve (ls - lm, p.duckThreshDb, p.duckRatio, p.kneeDb));
+                    target = lmf < p.floorDb ? 0.0 : staticGainDb (p, ls - lm);
                     break;
                 default: // Ride
                     // Hold while either side is silent, while the main signal is dropping away (phrase ends),
@@ -421,8 +433,7 @@ public:
                     if (lmf < p.floorDb || lsf < p.floorDb || lmf < lm - holdJumpDb || std::abs (lsf - ls) > holdJumpDb)
                         target = g; // hold
                     else
-                        target = std::clamp ((double) p.amount * (p.targetDb - (lm - ls)),
-                                             -(double) p.maxCutDb, (double) p.maxBoostDb);
+                        target = staticGainDb (p, lm - ls);
                     break;
             }
         }

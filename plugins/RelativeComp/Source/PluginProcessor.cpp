@@ -39,7 +39,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RelativeCompProcessor::creat
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> ps;
     const rc::Params d;
 
-    ps.push_back (std::make_unique<APC> (juce::ParameterID { "bandMode", 1 }, "Band Mode", juce::StringArray { "Full", "3 Band" }, 0));
+    ps.push_back (std::make_unique<APC> (juce::ParameterID { "bandMode", 1 }, "Band Mode", juce::StringArray { "Full", "3 Band" }, 1));   // 3 Band is where new instances start
     ps.push_back (std::make_unique<APB> (juce::ParameterID { "link", 1 }, "Link Bands", d.link));
     ps.push_back (std::make_unique<APB> (juce::ParameterID { "lookahead", 1 }, "Lookahead", d.lookahead));
     ps.push_back (std::make_unique<APB> (juce::ParameterID { "weighting", 1 }, "Ride Weighting", d.weighting));
@@ -237,6 +237,7 @@ void RelativeCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             engine.process (L + s, scratchR.data(), keyL ? keyL + s : nullptr, keyR ? keyR + s : nullptr, n);
         }
     }
+    pushOutput (L, numCh >= 2 ? mainIn.getReadPointer (1) : L, total);
 
     auto publish = [] (Meter& m, const rc::BandDynamics& b)
     {
@@ -268,6 +269,26 @@ void RelativeCompProcessor::pushAnalyser (const float* L, const float* R, const 
     write (s1, n1, 0);
     write (s2, n2, n1);
     analyserFifo.finishedWrite (n1 + n2);
+}
+
+void RelativeCompProcessor::pushOutput (const float* L, const float* R, int n)
+{
+    if (! analyserOn.load (std::memory_order_relaxed)) return;
+    int s1, n1, s2, n2;
+    outputFifo.prepareToWrite (n, s1, n1, s2, n2);     // drops what does not fit
+    for (int i = 0; i < n1; ++i) fifoOut[(size_t) (s1 + i)] = 0.5f * (L[i] + R[i]);
+    for (int i = 0; i < n2; ++i) fifoOut[(size_t) (s2 + i)] = 0.5f * (L[n1 + i] + R[n1 + i]);
+    outputFifo.finishedWrite (n1 + n2);
+}
+
+int RelativeCompProcessor::pullOutput (float* out, int maxSamples)
+{
+    int s1, n1, s2, n2;
+    outputFifo.prepareToRead (maxSamples, s1, n1, s2, n2);
+    std::copy_n (fifoOut.begin() + s1, n1, out);
+    std::copy_n (fifoOut.begin() + s2, n2, out + n1);
+    outputFifo.finishedRead (n1 + n2);
+    return n1 + n2;
 }
 
 int RelativeCompProcessor::pullAnalyser (float* self, float* key, int maxSamples)

@@ -48,18 +48,20 @@ public:
     std::atomic<bool> keyConnected { false };
     std::atomic<float> outPeak { 0.0f }, limiterGain { 1.0f };   // editor reads and resets
 
-    // Analyser feed (input before processing, mono). Only filled while an editor is open.
+    // Analyser feed (mono): the input before processing with the key, and the output after it.
+    // Only filled while an editor is open.
     static constexpr int analyserFifoSize = 16384;
     std::atomic<bool> analyserOn { false };
     std::atomic<double> currentSampleRate { 48000.0 };
     int pullAnalyser (float* self, float* key, int maxSamples);   // message thread
+    int pullOutput (float* out, int maxSamples);                  // message thread
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    rc::BandParams readBand (int set) const;   // the set's own values (Link not applied)
 
 private:
     void handleAsyncUpdate() override;
     rc::Params readParams() const;
-    rc::BandParams readBand (int set) const;
     struct SetPtrs
     {
         std::atomic<float> *on, *mode, *attack, *release, *maxCut, *maxBoost, *thresh, *ratio, *knee,
@@ -78,6 +80,9 @@ private:
     juce::AbstractFifo analyserFifo { analyserFifoSize };
     std::vector<float> fifoSelf = std::vector<float> ((size_t) analyserFifoSize, 0.0f);
     std::vector<float> fifoKey  = std::vector<float> ((size_t) analyserFifoSize, 0.0f);
+    void pushOutput (const float* L, const float* R, int n);
+    juce::AbstractFifo outputFifo { analyserFifoSize };
+    std::vector<float> fifoOut = std::vector<float> ((size_t) analyserFifoSize, 0.0f);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RelativeCompProcessor)
 };

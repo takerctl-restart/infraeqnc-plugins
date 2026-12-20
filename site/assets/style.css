@@ -274,17 +274,9 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 .rc-field-name { color: var(--ix-dim); font-size: 11px; line-height: 14px; }
 .rc-field-value { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-field input { width: 100%; font: inherit; font-size: 13.5px; font-weight: 700; color: var(--ix-text); background: #0e0f10; border: 1px solid var(--ix-face-line); border-radius: 2px; padding: 0 3px; box-sizing: border-box; }
-.rc-field-flat { box-shadow: none; align-items: center; }
-.rc-field-flat .rc-field-name { display: none; }
 .rc-knob .dial .fill { stroke: var(--arc); }
 .rc-knob .dial { width: 64px; }
-.rc-latency, .rc-out-label { display: flex; align-items: center; color: var(--ix-dim); font-size: 12px; }
-.rc-out-label { justify-content: flex-end; padding-right: 8px; font-size: 12.5px; }
-.rc-hslider { cursor: ew-resize; touch-action: none; }
-.rc-hs-track { position: absolute; left: 6px; right: 6px; top: 11px; height: 4px; background: var(--ix-display); border-radius: 2px; }
-.rc-hs-fill { height: 100%; background: #d6c7a1; border-radius: 2px; }
-.rc-hs-thumb { position: absolute; top: 5px; width: 12px; height: 16px; background: var(--ix-pointer); border-radius: 2px; }
-.rc-hslider:focus-visible { outline: 1px solid rgba(230, 229, 225, 0.5); }
+.rc-latency { display: flex; align-items: center; color: var(--ix-dim); font-size: 12px; }
 .rc-sc { display: flex; align-items: center; gap: 6px; color: var(--ix-dim); font-size: 12px; }
 .rc-sc-dot { width: 10px; height: 10px; border-radius: 50%; background: #4a4e55; }
 .rc-sc.is-on { color: var(--ix-text); }

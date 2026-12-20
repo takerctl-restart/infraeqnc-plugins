@@ -40,6 +40,9 @@ const char* tipGain     = "この帯域の音量を足し引きします";
 const char* tipMaxCut   = "下げる量の上限です";
 const char* tipMaxBoost = "Ride で持ち上げる量の上限です";
 const char* tipOn       = "この帯域の処理をオンにします";
+const char* tipCurve[]  = { "入る音量と出る音量の関係です。白い点は今の音の位置です",
+                            "Sidechain と自分の差に対して、下げる量の形です。白い点は今の位置です",
+                            "自分と Sidechain の差に対して、上げ下げする量の形です。白い点は今の位置です" };
 const char* tipModes[]     = { "自分のトラックの音量だけで押さえます", "Sidechain が大きいときに下げます", "Sidechain との音量差を保ちます" };
 const char* tipBandModes[] = { "全体をまとめて処理します", "Low・Mid・High に分けて、帯域ごとに処理します" };
 const char* tipLevel    = "白い棒は自分のトラック、桃色の棒は Sidechain の音量です";
@@ -49,7 +52,7 @@ const char* tipDivider  = "帯域の分け目です";
 const char* tipHpf      = "ハイパスフィルターの周波数です";
 const char* tipLpf      = "ローパスフィルターの周波数です";
 const char* tipSlope    = "フィルターの効き具合です";
-const char* tipSpectrum = "白い線は自分のトラック、桃色の線は Sidechain のスペクトルです。太い線は音量の変化です";
+const char* tipSpectrum = "灰色は入る音、白い線は出る音、桃色の線は Sidechain です。太い線は音量の変化です";
 
 juce::String tipText (const char* tip) { return juce::String (juce::CharPointer_UTF8 (tip)); }
 
@@ -82,6 +85,14 @@ void placeRow (const std::vector<KnobSet::Knob*>& ks, juce::Rectangle<int> area,
     const int y0 = area.getY() + (area.getHeight() - cellH) / 2;
     for (int i = 0; i < n; ++i)
         placeKnob (*ks[(size_t) i], { x0 + i * cellW, y0, cellW, cellH });
+}
+
+// Small labels that mix Japanese in: the face that has the kana, at the size of the English labels
+juce::FontOptions captionFont (const juce::String& t, float size)
+{
+    for (auto p = t.getCharPointer(); ! p.isEmpty(); ++p)
+        if (*p > 0x2fff) return juce::FontOptions ("Yu Gothic UI", size + 0.5f, juce::Font::plain);
+    return juce::FontOptions (size);
 }
 
 juce::String signedDb (float v) { return (v > 0.05f ? "+" : "") + juce::String (std::abs (v) < 0.05f ? 0.0f : v, 1) + " dB"; }
@@ -348,7 +359,7 @@ void MarkerMeter::paint (juce::Graphics& g)
     }
 
     // The caption sits on a dark plate so it stays readable over the bars
-    const juce::Font font { juce::FontOptions (10.5f) };
+    const juce::Font font { captionFont (caption, 10.5f) };
     const float tw = juce::GlyphArrangement::getStringWidth (font, caption);
     const auto plate = juce::Rectangle<float> (tw + 8.0f, 14.0f)
                            .withCentre (b.getCentre())
@@ -451,11 +462,14 @@ SpectrumView::SpectrumView (RelativeCompProcessor& p)
     slopeP = { p.apvts.getParameter ("hpfSlope"), p.apvts.getParameter ("lpfSlope") };
     ringSelf.assign ((size_t) fftSize, 0.0f);
     ringKey.assign ((size_t) fftSize, 0.0f);
+    ringOut.assign ((size_t) fftSize, 0.0f);
+    pullOut.assign ((size_t) RelativeCompProcessor::analyserFifoSize, 0.0f);
     pullSelf.assign ((size_t) RelativeCompProcessor::analyserFifoSize, 0.0f);
     pullKey.assign ((size_t) RelativeCompProcessor::analyserFifoSize, 0.0f);
     fftBuf.assign ((size_t) fftSize * 2, 0.0f);
     selfDb.fill (-150.0f);
     keyDb.fill (-150.0f);
+    outDb.fill (-150.0f);
     gainDb.fill (0.0f);
     proc.analyserOn.store (true);
 }
@@ -603,10 +617,10 @@ juce::RangedAudioParameter* SpectrumView::paramFor (const Hit& h) const
     }
 }
 
-void SpectrumView::analyse (const std::vector<float>& ring, std::array<float, numPoints>& out)
+void SpectrumView::analyse (const std::vector<float>& ring, int pos, std::array<float, numPoints>& out)
 {
     for (int i = 0; i < fftSize; ++i)
-        fftBuf[(size_t) i] = ring[(size_t) ((ringPos + i) % fftSize)];
+        fftBuf[(size_t) i] = ring[(size_t) ((pos + i) % fftSize)];
     std::fill (fftBuf.begin() + fftSize, fftBuf.end(), 0.0f);
     window.multiplyWithWindowingTable (fftBuf.data(), (size_t) fftSize);
     fft.performFrequencyOnlyForwardTransform (fftBuf.data(), true);
@@ -649,14 +663,22 @@ void SpectrumView::update (bool three, bool isLinked, const std::array<float, 4>
     }
     if (n > 0)
     {
-        analyse (ringSelf, selfDb);
-        analyse (ringKey, keyDb);
+        analyse (ringSelf, ringPos, selfDb);
+        analyse (ringKey, ringPos, keyDb);
     }
     else
     {
         for (auto& v : selfDb) v -= 1.2f;
         for (auto& v : keyDb)  v -= 1.2f;
     }
+    const int no = proc.pullOutput (pullOut.data(), (int) pullOut.size());
+    for (int i = 0; i < no; ++i)
+    {
+        ringOut[(size_t) outPos] = pullOut[(size_t) i];
+        outPos = (outPos + 1) % fftSize;
+    }
+    if (no > 0) analyse (ringOut, outPos, outDb);
+    else for (auto& v : outDb) v -= 1.2f;
 
     threeBand = three;
     linked = isLinked;
@@ -721,20 +743,20 @@ void SpectrumView::paint (juce::Graphics& g)
         }
         return p;
     };
-    auto self = curve (selfDb, specY);
-    auto fill = self;
+    // The input as a grey fill, the output as a white line over it, the key in pink
+    auto fill = curve (selfDb, specY);
     fill.lineTo (r.getRight(), r.getBottom());
     fill.lineTo (r.getX(), r.getBottom());
     fill.closeSubPath();
-    g.setColour (juce::Colours::white.withAlpha (0.13f));
+    g.setColour (dimText.withAlpha (0.2f));
     g.fillPath (fill);
-    g.setColour (juce::Colours::white.withAlpha (0.45f));
-    g.strokePath (self, juce::PathStrokeType (1.0f));
     if (proc.keyConnected.load())
     {
-        g.setColour (keyCol.withAlpha (0.9f));
-        g.strokePath (curve (keyDb, specY), juce::PathStrokeType (1.4f));
+        g.setColour (keyCol.withAlpha (0.85f));
+        g.strokePath (curve (keyDb, specY), juce::PathStrokeType (1.3f));
     }
+    g.setColour (textCol.withAlpha (0.8f));
+    g.strokePath (curve (outDb, specY), juce::PathStrokeType (1.2f));
 
     // Max Cut / Max Boost limits per band (dashed, draggable)
     const float dashes[] = { 6.0f, 4.0f };
@@ -1000,14 +1022,82 @@ void OutputStrip::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+void CurveGraph::update (const rc::BandParams& bp, double now, bool nowOk, bool isActive)
+{
+    p = bp; x = now; xOk = nowOk; active = isActive;
+    repaint();
+}
+
+void CurveGraph::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    g.setColour (well);
+    g.fillRoundedRectangle (b, ix::corner);
+
+    const bool comp = p.mode == rc::Comp;
+    // Comp: input -60..0 against output -60..0. Duck, Ride: difference -24..24 against gain change -24..+12.
+    const float xLo = comp ? -60.0f : -24.0f, xHi = comp ? 0.0f : 24.0f;
+    const float yLo = comp ? -60.0f : -24.0f, yHi = comp ? 0.0f : 12.0f;
+    const auto area = b.reduced (5.0f).withTrimmedBottom (14.0f);
+    auto px = [&] (double v) { return area.getX() + (float) (v - xLo) / (xHi - xLo) * area.getWidth(); };
+    auto py = [&] (double v) { return area.getBottom() - (juce::jlimit (yLo, yHi, (float) v) - yLo) / (yHi - yLo) * area.getHeight(); };
+    auto yOf = [&] (double v) { const double gdb = rc::staticGainDb (p, v); return comp ? v + gdb : gdb; };
+
+    const float dashes[] = { 3.0f, 3.0f };
+    g.setColour (juce::Colours::white.withAlpha (0.16f));
+    if (comp) g.drawDashedLine ({ px (xLo), py (yLo), px (xHi), py (yHi) }, dashes, 2, 1.0f);   // no change
+    else      g.drawDashedLine ({ area.getX(), py (0), area.getRight(), py (0) }, dashes, 2, 1.0f);
+
+    // The setting the curve turns at: Threshold (Comp), Duck Thr, Target
+    const float at = comp ? p.threshDb : p.mode == rc::Duck ? p.duckThreshDb : p.targetDb;
+    const juce::String atName = comp ? "Thr" : p.mode == rc::Duck ? "Thr" : "Target";
+    g.setColour (colour.withAlpha (0.55f));
+    g.drawDashedLine ({ px (at), area.getY(), px (at), area.getBottom() }, dashes, 2, 1.0f);
+    g.setFont (juce::FontOptions (10.5f));
+    g.setColour (dimText);
+    const bool labelLeft = px (at) > area.getRight() - 44.0f;
+    g.drawText (atName, juce::Rectangle<float> (labelLeft ? px (at) - 44.0f : px (at) + 4.0f, area.getY(), 40.0f, 12.0f),
+                labelLeft ? juce::Justification::centredRight : juce::Justification::centredLeft);
+
+    juce::Path line;
+    constexpr int steps = 96;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const double v = xLo + (xHi - xLo) * i / steps;
+        if (i == 0) line.startNewSubPath (px (v), py (yOf (v))); else line.lineTo (px (v), py (yOf (v)));
+    }
+    g.setColour (colour.withAlpha (active ? 1.0f : 0.35f));
+    g.strokePath (line, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    if (xOk && active)
+    {
+        const double v = juce::jlimit ((double) xLo, (double) xHi, x);
+        g.setColour (textCol);
+        g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ px (v), py (yOf (v)) }));
+    }
+
+    // Axis names: across, then up
+    g.setColour (dimText);
+    const auto axes = b.reduced (5.0f, 2.0f).removeFromBottom (13.0f);
+    const auto across = comp ? u8 ("入る音量") : p.mode == rc::Duck ? u8 ("Sidechain − 自分") : u8 ("自分 − Sidechain");
+    const auto up = comp ? u8 ("出る音量") : u8 ("音量の変化");
+    g.setFont (captionFont (across, 10.5f));
+    g.drawText (across, axes, juce::Justification::centredLeft);
+    g.drawText (up, axes, juce::Justification::centredRight);
+}
+
+//==============================================================================
 BandColumn::BandColumn (RelativeCompProcessor& p, int setIndex)
     : proc (p), set (setIndex), colour (bandColour[setIndex]),
       modeSel (*p.apvts.getParameter (RelativeCompProcessor::setPrefix[(size_t) setIndex] + "mode"), { "Comp", "Duck", "Ride" }),
       source (setIndex)
 {
     const auto& pre = RelativeCompProcessor::setPrefix[(size_t) set];
+    onButton.setButtonText (RelativeCompProcessor::setName[(size_t) set]);
     addAndMakeVisible (onButton);
     onAtt = std::make_unique<ButtonAtt> (proc.apvts, pre + "on", onButton);
+    curve.setColour (colour);
+    addAndMakeVisible (curve);
     modeSel.setAccent (colour);
     modeSel.setTips ({ u8 (tipModes[0]), u8 (tipModes[1]), u8 (tipModes[2]) });
     onButton.setTooltip (u8 (tipOn));
@@ -1048,13 +1138,13 @@ void BandColumn::rebind()
     if (mode == rc::Duck)
     {
         diffMeter.bind (prm ("duckThresh"), colour, MarkerMeter::Shade::aboveMarker);
-        diffMeter.setCaption (u8 ("Key − Self"));
+        diffMeter.setCaption (u8 ("Sidechain − 自分"));
         diffField.bind (prm ("duckThresh"), "Duck Thr", tipText (tipDuckThr));
     }
     else if (mode == rc::Ride)
     {
         diffMeter.bind (prm ("target"), colour, MarkerMeter::Shade::none);
-        diffMeter.setCaption (u8 ("Self − Key"));
+        diffMeter.setCaption (u8 ("自分 − Sidechain"));
         diffField.bind (prm ("target"), "Target", tipText (tipTarget));
     }
     diffMeter.setVisible (mode != rc::Comp);
@@ -1107,71 +1197,96 @@ void BandColumn::refresh()
     else if (mode == rc::Ride) diffMeter.setValues (mainDb - keyDb, keyOk && selfOk, 0, false, false);
     for (auto* f : { &levelField, &diffField, &gainField, &cutField, &boostField }) f->refresh();
 
+    // The curve uses the values this column edits (Low's while linked) with the column's own mode
+    auto bp = proc.readBand (source);
+    bp.mode = mode;
+    const double now = mode == rc::Comp ? mainDb : mode == rc::Duck ? keyDb - mainDb : mainDb - keyDb;
+    curve.update (bp, now, mode == rc::Comp ? selfOk : keyOk && selfOk, isOn());
+    curve.setTooltip (u8 (tipCurve[juce::jlimit (0, 2, mode)]));
+
     repaint (numberArea.getUnion (histArea));
 }
 
 void BandColumn::resized()
 {
     knobs.hideAll();
-    auto r = getLocalBounds().reduced (10);
+    const bool wide = getWidth() > 600;     // Full: one band across the width, its knobs in a panel below
+    topPanel = getLocalBounds();
+    knobPanel = {};
+    if (wide)
+    {
+        topPanel = topPanel.removeFromTop (topHeight);
+        knobPanel = getLocalBounds().withTrimmedTop (topHeight + knobGap);
+    }
+    auto r = topPanel.reduced (10);
     r.removeFromTop (4);
-    const bool wide = getWidth() > 600;
-    auto left = wide ? r.removeFromLeft (380) : r;
-    if (wide) r.removeFromLeft (24);
 
-    auto header = left.removeFromTop (26);
-    nameArea = header.removeFromLeft (56);
+    auto header = r.removeFromTop (26);
     modeSel.setBounds (header.removeFromRight (156));
-    header.removeFromRight (8);
-    onButton.setBounds (header.removeFromRight (52));
-    left.removeFromTop (6);
+    onButton.setBounds (header.removeFromLeft (90));
+    r.removeFromTop (6);
 
-    auto top = left.removeFromTop (44);
-    numberArea = top.removeFromLeft (140);
-    top.removeFromLeft (8);
-    histArea = top;
-    left.removeFromTop (8);
+    // Number, gain history and the curve
+    const int fieldW = 98, rowH = 30;
+    juce::Rectangle<int> rows;
+    if (wide)
+    {
+        auto left = r.removeFromLeft (200);
+        numberArea = left.removeFromTop (44);
+        left.removeFromTop (6);
+        histArea = left;
+        r.removeFromLeft (14);
+        curve.setBounds (r.removeFromRight (260));
+        r.removeFromRight (14);
+        rows = r;
+    }
+    else
+    {
+        auto block = r.removeFromTop (100);
+        auto left = block.removeFromLeft (128);
+        numberArea = left.removeFromTop (44);
+        histArea = left;
+        block.removeFromLeft (10);
+        curve.setBounds (block);
+        r.removeFromTop (8);
+        rows = r;
+    }
 
-    const int fieldW = 98, rowH = 32;
-    auto row = left.removeFromTop (rowH);
+    auto row = rows.removeFromTop (rowH);
     levelField.setBounds (row.removeFromRight (fieldW));
     row.removeFromRight (6);
     levelMeter.setBounds (row);
-    left.removeFromTop (6);
+    rows.removeFromTop (6);
 
-    row = left.removeFromTop (rowH);
+    row = rows.removeFromTop (rowH);
     diffField.setBounds (row.removeFromRight (fieldW));
     row.removeFromRight (6);
     diffMeter.setBounds (row);
-    left.removeFromTop (8);
+    rows.removeFromTop (8);
 
-    row = left.removeFromTop (rowH);
-    const int n = shownMode == rc::Ride ? 3 : 2;
-    const int w = (row.getWidth() - 6 * (n - 1)) / n;
+    row = rows.removeFromTop (rowH);
+    const int w = (row.getWidth() - 6 * 2) / 3;     // same width in every mode, so the fields line up across bands
     gainField.setBounds (row.removeFromLeft (w));
     row.removeFromLeft (6);
     cutField.setBounds (row.removeFromLeft (w));
     row.removeFromLeft (6);
     boostField.setBounds (row.removeFromLeft (w));
-    left.removeFromTop (8);
+    rows.removeFromTop (8);
 
     if (showKnobs)
     {
         std::vector<KnobSet::Knob*> ks;
         for (const auto& id : knobIdsFor (juce::jmax (0, shownMode)))
             if (auto* k = knobs.find (id)) ks.push_back (k);
-        placeRow (ks, wide ? r : left, 110, 104);
+        placeRow (ks, wide ? knobPanel.reduced (12, 8) : rows, wide ? 104 : 110, 104);
     }
 }
 
 void BandColumn::paint (juce::Graphics& g)
 {
     const bool on = isOn();
-    drawPanel (g, getLocalBounds(), colour, on);
-
-    g.setColour (textCol);
-    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    g.drawText (RelativeCompProcessor::setName[(size_t) set], nameArea, juce::Justification::centredLeft);
+    drawPanel (g, topPanel, colour, on);
+    if (! knobPanel.isEmpty()) drawPanel (g, knobPanel, colour, on);
 
     // Current gain change: the number to read first
     g.setColour (on ? textCol : dimText);
@@ -1204,6 +1319,9 @@ void BandColumn::paint (juce::Graphics& g)
 LinkedKnobs::LinkedKnobs (RelativeCompProcessor& p)
 {
     knobs.create (*this, p, 1, shared);
+    // The bands can use different modes while sharing these knobs, so name the mode a knob belongs to
+    if (auto* k = knobs.find ("ratio"))  k->label.setText ("Comp Ratio", juce::dontSendNotification);
+    if (auto* k = knobs.find ("amount")) k->label.setText ("Ride Amount", juce::dontSendNotification);
 }
 
 void LinkedKnobs::setModesInUse (const std::array<bool, 3>& used)
@@ -1216,8 +1334,7 @@ void LinkedKnobs::setModesInUse (const std::array<bool, 3>& used)
 void LinkedKnobs::resized()
 {
     knobs.hideAll();
-    auto r = getLocalBounds().reduced (12);
-    r.removeFromTop (4);
+    auto r = getLocalBounds().reduced (12, 8);
     std::vector<KnobSet::Knob*> ks;
     for (const auto& d : knobDefs)
     {
@@ -1264,8 +1381,10 @@ RelativeCompEditor::RelativeCompEditor (RelativeCompProcessor& p)
     lookaheadButton.setTooltip (u8 ("5 ms 先読みして、立ち上がりも逃さず抑えます。音が 5 ms 遅れますが、DAW が補正します"));
     weightingButton.setTooltip (u8 ("Full の Ride で、耳の感じ方に近い重みで音量を測ります"));
 
-    output.setSliderStyle (juce::Slider::LinearHorizontal);
-    output.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
+    output.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    output.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 76, 16);
+    output.setColour (juce::Slider::rotarySliderFillColourId, ix::colour::arcValue);
+    output.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     addAndMakeVisible (output);
     outputAtt = std::make_unique<SliderAtt> (apvts, "output", output);
     output.param = apvts.getParameter ("output");
@@ -1273,11 +1392,11 @@ RelativeCompEditor::RelativeCompEditor (RelativeCompProcessor& p)
     if (auto* prm = apvts.getParameter ("output"))
         output.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
     outputLabel.setText ("Output", juce::dontSendNotification);
-    outputLabel.setJustificationType (juce::Justification::centredRight);
+    outputLabel.setJustificationType (juce::Justification::centred);
     outputLabel.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (outputLabel);
 
-    setSize (1040, 738);
+    setSize (1080, 724);
     timerCallback();
     startTimerHz (30);
 }
@@ -1294,28 +1413,35 @@ void RelativeCompEditor::resized()
     header = r.removeFromTop (28).withTrimmedTop (-12).reduced (4, 0);
     auto footer = r.removeFromBottom (40);
     r.removeFromBottom (8);
-    auto specRow = r.removeFromTop (250);
-    outputStrip.setBounds (specRow.removeFromRight (58));
-    specRow.removeFromRight (8);
-    spectrum.setBounds (specRow);
+
+    // Right column: output meter with the limiter, then the Output knob
+    auto right = r.removeFromRight (84);
+    r.removeFromRight (8);
+    constexpr int specH = 232;
+    outputStrip.setBounds (right.removeFromTop (specH + 4 + 32 + 4 + 22).reduced (6, 0));
+    right.removeFromTop (12);
+    outputRule = right.removeFromTop (1);
+    right.removeFromTop (10);
+    outputLabel.setBounds (right.removeFromTop (16));
+    output.setBounds (right.removeFromTop (76));
+
+    spectrum.setBounds (r.removeFromTop (specH));
     r.removeFromTop (10);
 
     const int gap = 10;
+    const int topH = BandColumn::topHeight, knobTop = topH + BandColumn::knobGap;
     if (! shownThreeBand)
     {
         columns[0]->setBounds (r);
     }
     else
     {
-        auto colArea = shownLinked ? r.removeFromTop (232) : r;
+        auto colArea = shownLinked ? r.withHeight (topH) : r;
         const int w = (colArea.getWidth() - 2 * gap) / 3;
         for (int b = 0; b < 3; ++b)
             columns[(size_t) b + 1]->setBounds (colArea.getX() + b * (w + gap), colArea.getY(), w, colArea.getHeight());
         if (shownLinked)
-        {
-            r.removeFromTop (8);
-            linkedKnobs.setBounds (r);
-        }
+            linkedKnobs.setBounds (r.withTrimmedTop (knobTop));
     }
 
     // Footer: global settings, left to right in order of use
@@ -1327,11 +1453,7 @@ void RelativeCompEditor::resized()
     latencyArea = f.removeFromLeft (64);
     f.removeFromLeft (8);
     weightingButton.setBounds (f.removeFromLeft (136));
-
     lampArea = f.removeFromRight (96);
-    f.removeFromRight (16);
-    output.setBounds (f.removeFromRight (190));
-    outputLabel.setBounds (f.removeFromRight (56));
 }
 
 void RelativeCompEditor::paint (juce::Graphics& g)
@@ -1340,6 +1462,7 @@ void RelativeCompEditor::paint (juce::Graphics& g)
     ix::drawHeader (g, header, "RelativeComp");
     g.setColour (edge);
     g.drawHorizontalLine (getHeight() - 56, 12.0f, (float) getWidth() - 12.0f);
+    g.fillRect (outputRule);
 
     g.setFont (juce::FontOptions (12.0f));
     if (shownLatency > 0)

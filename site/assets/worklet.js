@@ -34,8 +34,8 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     this.sinceMeter = 0;
     this.scope = new Float32Array(2 * 2048);       // what is heard, interleaved L R, for the vectorscope
     this.scopePos = 0;
-    if (sidechain) {                                // input before processing, mono, for a spectrum analyser
-      this.anSelf = new Float32Array(4096); this.anKey = new Float32Array(4096); this.anPos = 0;
+    if (sidechain) {                                // mono, for a spectrum analyser: input before processing, key, plugin output
+      this.anSelf = new Float32Array(4096); this.anKey = new Float32Array(4096); this.anOut = new Float32Array(4096); this.anPos = 0;
     }
 
     this.port.onmessage = (e) => {
@@ -112,6 +112,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
       const gw = this.wetGain, gd = this.dryGain, t = this.mixT;
       out[0][i] = gw * wL[i] + t * (gd * dL - gw * wL[i]);
       out[1][i] = gw * wR[i] + t * (gd * dR - gw * wR[i]);
+      if (this.anOut) this.anOut[(this.anPos - n + i) & 4095] = 0.5 * (wL[i] + wR[i]); // same slots as this block's input
       this.scope[this.scopePos] = out[0][i];
       this.scope[this.scopePos + 1] = out[1][i];
       this.scopePos = (this.scopePos + 2) % this.scope.length;
@@ -144,8 +145,8 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
       const transfer = [scope.buffer];
       if (this.sidechain) { // oldest first
         const order = (a) => { const o = new Float32Array(a.length); o.set(a.subarray(this.anPos)); o.set(a.subarray(0, this.anPos), a.length - this.anPos); return o; };
-        msg.analyser = { self: order(this.anSelf), key: order(this.anKey), keyConnected: !!(inputs[1] ?? [])[0] };
-        transfer.push(msg.analyser.self.buffer, msg.analyser.key.buffer);
+        msg.analyser = { self: order(this.anSelf), key: order(this.anKey), out: order(this.anOut), keyConnected: !!(inputs[1] ?? [])[0] };
+        transfer.push(msg.analyser.self.buffer, msg.analyser.key.buffer, msg.analyser.out.buffer);
       }
       this.port.postMessage(msg, transfer);
     }

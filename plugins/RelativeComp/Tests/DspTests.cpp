@@ -493,6 +493,29 @@ int main()
                fmt ("above 6 kHz after the change, re the tone: Full -> 3 Band %.1f dB, back %.1f dB, Comp -> Duck %.1f dB (limit -40)", d1, d2, d3));
     }
 
+    std::puts ("\n== 13. The curve the editor draws is the gain a band settles at ==");
+    {
+        // Steady levels straight into one band; after 2 s the gain must sit on staticGainDb.
+        struct Case { int mode; double mainDb, keyDb; };
+        const Case cases[] = { { rc::Comp, -30, -200 }, { rc::Comp, -21, -200 }, { rc::Comp, -8, -200 },
+                               { rc::Duck, -20, -22 }, { rc::Duck, -20, -18 }, { rc::Duck, -20, -4 },
+                               { rc::Ride, -20, -30 }, { rc::Ride, -20, -16 }, { rc::Ride, -20, 0 } };
+        double worst = 0;
+        std::string where;
+        for (const auto& c : cases)
+        {
+            rc::BandParams bp; bp.mode = c.mode; bp.attackMs = 5; bp.releaseMs = 20; bp.maxCutDb = 12; bp.maxBoostDb = 6;
+            bp.amount = 0.8f; bp.targetDb = 2;
+            rc::BandDynamics d; d.prepare (fs); d.setParams (bp);
+            const double pm = std::pow (10.0, c.mainDb / 10.0), pk = c.keyDb < -150 ? 0.0 : std::pow (10.0, c.keyDb / 10.0);
+            for (size_t i = 0; i < 2 * sec; ++i) d.process (pm, pk);
+            const double x = c.mode == rc::Comp ? c.mainDb : c.mode == rc::Duck ? c.keyDb - c.mainDb : c.mainDb - c.keyDb;
+            const double err = std::abs (d.gainDb() - rc::staticGainDb (bp, x));
+            if (err > worst) { worst = err; where = std::string (c.mode == rc::Comp ? "Comp" : c.mode == rc::Duck ? "Duck" : "Ride") + fmt (" at x %+.0f", x); }
+        }
+        check (worst < 0.01, fmt ("largest difference %.4f dB", worst) + " (" + where + ")");
+    }
+
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }
