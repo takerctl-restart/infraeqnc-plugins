@@ -75,6 +75,22 @@ void ToneStack::update(const Params& p, double cabAmount)
     air.setHighShelf(std::min(12000.0, 0.4 * fs), p.airDb, fs);
 }
 
+double toneResponseDb(const Params& p, double hz, double sampleRate)
+{
+    Biquad tight, preLead;
+    tight.setHighPass(p.tightHz, sampleRate);
+    preLead.setPeak(p.leadHz, kLeadQ, p.leadDb * kLeadPreShare, sampleRate);
+    ToneStack tone;
+    tone.prepare(sampleRate);
+    tone.update(p, p.cab ? 1.0 : 0.0);
+    // The emphasis shelves before and after the clipping cancel for a quiet signal
+    double db = tight.magnitudeDb(hz, sampleRate) + preLead.magnitudeDb(hz, sampleRate) + tone.dcBlock.magnitudeDb(hz, sampleRate);
+    for (const Biquad* b : { &tone.mud, &tone.presence, &tone.lead, &tone.cabLow, &tone.cabBox, &tone.cabMid, &tone.cabHigh,
+                             &tone.hiCut, &tone.air })
+        db += b->magnitudeDb(hz, sampleRate);
+    return db;
+}
+
 double ToneStack::process(double x)
 {
     x = dcBlock.process(x);

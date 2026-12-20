@@ -762,6 +762,36 @@ void testCpu()
                 100.0 * sec / (di.size() / kFs));
 }
 
+// The curve the editor draws is what the tone filters do: run an impulse through the same filters and compare.
+void testToneCurve()
+{
+    const double fs = 48000.0;
+    Params cases[3];
+    cases[1].tightHz = 250; cases[1].mudDb = -8; cases[1].presenceDb = 6; cases[1].leadDb = 12; cases[1].leadHz = 1000;
+    cases[1].hiCutHz = 6000; cases[1].airDb = 6; cases[1].cab = false;
+    cases[2].tightHz = 40; cases[2].leadDb = 5; cases[2].leadHz = 4000; cases[2].hiCutHz = 16000; cases[2].airDb = 3;
+    double worst = 0;
+    for (const auto& p : cases)
+    {
+        Biquad tight, preLead, preEmphasis;
+        tight.setHighPass(p.tightHz, fs);
+        preLead.setPeak(p.leadHz, kLeadQ, p.leadDb * kLeadPreShare, fs);
+        preEmphasis.setHighShelf(kEmphasisHz, -kEmphasisDb, fs);
+        ToneStack tone;
+        tone.prepare(fs);
+        tone.update(p, p.cab ? 1.0 : 0.0);
+        std::vector<double> ir(1 << 16);
+        for (size_t i = 0; i < ir.size(); ++i)
+            ir[i] = tone.process(preLead.process(preEmphasis.process(tight.process(i == 0 ? 1.0 : 0.0))));
+        for (double f = 30.0; f < 16000.0; f *= 1.1)
+        {
+            const double measured = 20.0 * std::log10(std::abs(response(ir, f)));
+            worst = std::max(worst, std::abs(measured - toneResponseDb(p, f, fs)));
+        }
+    }
+    check(worst < 0.01, "tone curve matches the tone filters", fmt("largest difference %.4f dB, 30 Hz to 16 kHz", worst));
+}
+
 void render(const std::string& dir)
 {
     const auto di = guitarDi();
@@ -799,6 +829,7 @@ int main(int argc, char** argv)
     const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
     const std::pair<const char*, void (*)()> tests[] = {
         { "Emphasis", testEmphasis },
+        { "ToneCurve", testToneCurve },
         { "Oversampler", testOversampler },
         { "Cab", testCab },
         { "Thd", testThd },

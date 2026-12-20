@@ -34,6 +34,11 @@ inline constexpr double kGateOffDb = -79.9;
 inline constexpr double kLeadQ = 0.8;
 inline constexpr double kLeadPreShare = 0.5; // share of Lead Boost applied before the clipping
 
+// What the tone controls do to a quiet signal, in dB at hz: Tight, Lead (before and after the clipping),
+// Mud, Presence, the cabinet, Hi-Cut, Air and the 20 Hz DC blocker, from the same filters the engine runs. The editor draws it.
+// It leaves out the clipping itself and the fixed filters inside it.
+double toneResponseDb(const Params& p, double hz, double sampleRate = 48000.0);
+
 // Everything after the clipping that sets the tone: de-emphasis, Mud,
 // Presence, Lead, the cabinet, Hi-Cut and Air. Runs at the base sample rate.
 class ToneStack
@@ -46,6 +51,7 @@ public:
     double process(double x);
 
 private:
+    friend double toneResponseDb(const Params&, double, double);
     double fs = 48000.0;
     Biquad deEmphasis, mud, presence, lead, cabLow, cabBox, cabMid, cabHigh, hiCut, air;
     OnePole dcBlock;

@@ -51,6 +51,15 @@ public:
 
     void reset() { z1 = z2 = 0.0; }
 
+    // Gain in dB at hz, from the coefficients (for drawing)
+    double magnitudeDb(double hz, double fs) const
+    {
+        const double w = 2.0 * kPi * hz / fs, c1 = std::cos(w), s1 = std::sin(w), c2 = std::cos(2.0 * w), s2 = std::sin(2.0 * w);
+        const double nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2);
+        const double dr = 1.0 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+        return 10.0 * std::log10((nr * nr + ni * ni) / std::max(1e-300, dr * dr + di * di));
+    }
+
     double process(double x)
     {
         const double y = b0 * x + z1;
@@ -98,6 +107,14 @@ public:
     }
 
     void reset() { x1 = y1 = 0.0; }
+
+    // Gain in dB at hz, from the coefficients (for drawing)
+    double magnitudeDb(double hz, double fs) const
+    {
+        const double w = 2.0 * kPi * hz / fs;
+        const double nr = b0 + b1 * std::cos(w), ni = -b1 * std::sin(w), dr = 1.0 + a1 * std::cos(w), di = -a1 * std::sin(w);
+        return 10.0 * std::log10((nr * nr + ni * ni) / std::max(1e-300, dr * dr + di * di));
+    }
 
     double process(double x)
     {

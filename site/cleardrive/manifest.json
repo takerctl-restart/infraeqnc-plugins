@@ -12,7 +12,7 @@
       "max": 66,
       "default": 36,
       "unit": "db",
-      "tip": "歪ませる量です。2 段のクリップに半分ずつかかります"
+      "tip": "歪ませる量の基準です。2 段のクリップに半分ずつかかります"
     },
     {
       "id": "tight",
@@ -157,7 +157,6 @@
         "label": "Drive",
         "knobs": [
           "gain",
-          "tight",
           "low",
           "mid",
           "high",
@@ -165,23 +164,10 @@
         ]
       },
       {
-        "label": "Tone",
+        "label": "Output",
         "knobs": [
-          "mud",
-          "presence",
-          "lead",
-          "leadFreq",
-          "hiCut",
-          "air"
-        ]
-      },
-      {
-        "toggle": "cab",
-        "label": "Cab",
-        "dim": false,
-        "knobs": [
-          "width",
           "gate",
+          "width",
           "output"
         ]
       }

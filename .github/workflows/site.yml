@@ -124,6 +124,7 @@ jobs:
           cmake --build build-equiv
           node wasm/equiv/check.mjs build-equiv
           node wasm/equiv/bypass.mjs
+          node wasm/equiv/tone-curve.mjs
 
       - name: Check typed values (the same cases as the plugins' ValueEntryTests)
         run: node shared/Tests/value-text.mjs

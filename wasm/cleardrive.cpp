@@ -3,6 +3,7 @@
 //
 //   plug_set(index, value)   parameter in manifest order, in plain units (dB, Hz, 0..1, 0/1)
 //   plug_meter(i)            none
+//   plug_tone(hz)            the tone curve the editor draws, in dB (drive::toneResponseDb), for wasm/equiv/tone-curve.mjs
 
 #include "DriveEngine.cpp"
 #include <algorithm>
@@ -68,4 +69,6 @@ PLUG_EXPORT ("plug_process") void plug_process (int n)
 }
 
 PLUG_EXPORT ("plug_meter") float plug_meter (int) { return 0.0f; }
+
+PLUG_EXPORT ("plug_tone") double plug_tone (double hz) { return drive::toneResponseDb (params, hz); }
 }
