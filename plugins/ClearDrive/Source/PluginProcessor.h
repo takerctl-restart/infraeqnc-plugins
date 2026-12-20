@@ -2,6 +2,7 @@
 
 #include "DriveEngine.h"
 #include "PresetManager.h"
+#include "infraeqnc/ScopeBuffer.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace ParamId {
@@ -54,6 +55,9 @@ public:
 
     juce::AudioProcessorValueTreeState state;
     PresetManager presets { state };
+    // What comes out, for the spectrum behind the editor's graph
+    ix::ScopeBuffer output;
+    std::atomic<double> outputRate { 48000.0 };
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

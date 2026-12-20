@@ -40,6 +40,7 @@ private:
 //        Hi-Cut and Air.
 //   Bottom: the pink bands are how hard each band is driven (Gain plus its Low, Mid or High Drive);
 //        the dashed line is Gain, the level the bands are set against. Both move up and down.
+//   Behind both: the spectrum of what comes out. With Cab on, an amber line shows the cabinet's part of the curve.
 class ToneView : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
@@ -79,6 +80,7 @@ private:
     std::vector<juce::RangedAudioParameter*> paramsFor(Item) const;
     juce::String labelFor(Item) const;
     void timerCallback() override;
+    bool updateSpectrum(); // true when there is something new to draw
 
     ClearDriveProcessor& proc;
     Item hover = Item::None, grab = Item::None;
@@ -86,6 +88,9 @@ private:
     std::vector<float> downValues; // plain values of paramsFor(grab) at the press
     drive::Params shown;           // the values the curve was computed for
     std::vector<double> curve;     // dB at kCurvePoints log-spaced frequencies
+    std::vector<double> cabCurve;  // the cabinet's part, at the same frequencies
+    std::vector<float> spectrum;   // dB of the output at kSpectrumColumns log-spaced frequencies
+    std::vector<float> scopeL, scopeR;
 };
 
 class ClearDriveEditor : public juce::AudioProcessorEditor

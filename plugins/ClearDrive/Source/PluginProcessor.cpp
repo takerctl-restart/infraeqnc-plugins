@@ -78,6 +78,7 @@ void ClearDriveProcessor::prepareToPlay(double sampleRate, int)
 {
     engine.prepare(sampleRate);
     setLatencySamples(engine.latencySamples());
+    outputRate.store(sampleRate);
 }
 
 void ClearDriveProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -107,6 +108,10 @@ void ClearDriveProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     const float* inL = buffer.getReadPointer(0);
     const float* inR = monoIn ? nullptr : buffer.getReadPointer(1);
     engine.process(inL, inR, buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples());
+    const float* l = buffer.getReadPointer(0);
+    const float* r = buffer.getReadPointer(1);
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+        output.push(l[i], r[i]);
 }
 
 juce::AudioProcessorEditor* ClearDriveProcessor::createEditor() { return new ClearDriveEditor(*this); }

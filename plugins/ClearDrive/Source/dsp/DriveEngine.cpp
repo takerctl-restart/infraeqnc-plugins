@@ -91,6 +91,17 @@ double toneResponseDb(const Params& p, double hz, double sampleRate)
     return db;
 }
 
+double cabResponseDb(double hz, double sampleRate)
+{
+    ToneStack tone;
+    tone.prepare(sampleRate);
+    tone.update(Params {}, 1.0);
+    double db = 0.0;
+    for (const Biquad* b : { &tone.cabLow, &tone.cabBox, &tone.cabMid, &tone.cabHigh })
+        db += b->magnitudeDb(hz, sampleRate);
+    return db;
+}
+
 double ToneStack::process(double x)
 {
     x = dcBlock.process(x);

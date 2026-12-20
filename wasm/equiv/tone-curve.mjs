@@ -1,10 +1,10 @@
 // The ClearDrive demo draws its tone curve in JavaScript (site/assets/ui-cleardrive.js); the VST3 draws it from
-// drive::toneResponseDb. This checks that both give the same curve for a few settings.
+// drive::toneResponseDb and drive::cabResponseDb. This checks that both give the same curves.
 //   node wasm/equiv/tone-curve.mjs  (after wasm/build.sh)
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const repo = fileURLToPath(new URL('../..', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
-const { toneFilters, toneResponseDb } = await import(`${new URL('../../site', import.meta.url).href}/assets/ui-cleardrive.js`);
+const { toneFilters, toneResponseDb, cabResponseDb } = await import(`${new URL('../../site', import.meta.url).href}/assets/ui-cleardrive.js`);
 const manifest = JSON.parse(readFileSync(`${repo}/site/cleardrive/manifest.json`, 'utf8'));
 const module = new WebAssembly.Module(readFileSync(`${repo}/site/cleardrive/cleardrive.wasm`));
 const imports = {};
@@ -28,6 +28,10 @@ for (const c of cases) {
     worst = Math.max(worst, Math.abs(toneResponseDb(f, hz) - x.plug_tone(hz)));
   }
 }
+for (let i = 0; i <= 60; i++) {
+  const hz = 20 * 1000 ** (i / 60);
+  worst = Math.max(worst, Math.abs(cabResponseDb(hz) - x.plug_cab(hz)));
+}
 const ok = worst < 0.01;
-console.log(`tone curve: largest difference ${worst.toExponential(2)} dB over ${cases.length} settings ${ok ? 'ok' : 'FAIL'}`);
+console.log(`tone curve: largest difference ${worst.toExponential(2)} dB over ${cases.length} settings and the cabinet line ${ok ? 'ok' : 'FAIL'}`);
 if (!ok) process.exitCode = 1;

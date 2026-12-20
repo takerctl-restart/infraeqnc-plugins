@@ -38,6 +38,8 @@ inline constexpr double kLeadPreShare = 0.5; // share of Lead Boost applied befo
 // Mud, Presence, the cabinet, Hi-Cut, Air and the 20 Hz DC blocker, from the same filters the engine runs. The editor draws it.
 // It leaves out the clipping itself and the fixed filters inside it.
 double toneResponseDb(const Params& p, double hz, double sampleRate = 48000.0);
+// The cabinet's part of it alone (Cab on), in dB at hz
+double cabResponseDb(double hz, double sampleRate = 48000.0);
 
 // Everything after the clipping that sets the tone: de-emphasis, Mud,
 // Presence, Lead, the cabinet, Hi-Cut and Air. Runs at the base sample rate.
@@ -52,6 +54,7 @@ public:
 
 private:
     friend double toneResponseDb(const Params&, double, double);
+    friend double cabResponseDb(double, double);
     double fs = 48000.0;
     Biquad deEmphasis, mud, presence, lead, cabLow, cabBox, cabMid, cabHigh, hiCut, air;
     OnePole dcBlock;

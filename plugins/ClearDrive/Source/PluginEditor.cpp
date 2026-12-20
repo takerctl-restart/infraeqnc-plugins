@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <complex>
 
 namespace {
 
@@ -23,7 +24,7 @@ const KnobSpec kOutputKnobs[] = {
 constexpr int kNumDrive = (int) std::size(kDriveKnobs), kNumOutput = (int) std::size(kOutputKnobs);
 
 const char* kCabTip = u8"キャビネットの特性をオンにします。5 kHz より上を一般的なキャビネットより多く残します";
-const char* kViewTip = u8"白い線は音色のつまみが作る周波数ごとの音量、桃色の帯は帯域ごとの歪みの量です";
+const char* kViewTip = u8"白い線は音色、橙色の線はそのうちキャビネットの分、桃色の帯は歪みの量、灰色は出てくる音です";
 const char* kPresetTip = u8"最初から入っているプリセットと、自分で保存したプリセットです";
 
 constexpr int pad = 16, viewW = 600, viewH = 480, gap = 24, rightW = 244;
@@ -37,6 +38,40 @@ constexpr int kCurvePoints = 300;
 constexpr double kToneRangeDb = 18.0;               // the curve's scale: +-18 dB
 constexpr double kDriveMinDb = -24.0, kDriveMaxDb = 78.0; // the bands' scale: every Gain plus offset
 constexpr float kPointRadius = 5.5f, kHitRadius = 10.0f;
+
+// Spectrum: a 4096-point FFT of the output, the loudest bin in each column, falling slowly when the sound stops
+constexpr int kFftOrder = 12, kFftSize = 1 << kFftOrder, kSpectrumColumns = 200;
+constexpr float kSpectrumFloorDb = -90.0f, kSpectrumTopDb = -6.0f; // drawn from the bottom of the graph to its top
+constexpr float kSpectrumFallDb = 1.5f;                             // per frame at 30 frames a second
+
+void fft(std::vector<std::complex<float>>& a)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i)
+    {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j)
+            std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1)
+    {
+        const float ang = -2.0f * juce::MathConstants<float>::pi / (float) len;
+        const std::complex<float> wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len)
+        {
+            std::complex<float> w(1.0f, 0.0f);
+            for (size_t k = 0; k < len / 2; ++k, w *= wl)
+            {
+                const auto u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+            }
+        }
+    }
+}
 
 const juce::Colour kPink { 0xffd9799f };
 const juce::Colour kAxisText { 0xff6f7276 };
@@ -287,8 +322,43 @@ drive::Params ToneView::toneParams() const
     return p;
 }
 
+bool ToneView::updateSpectrum()
+{
+    const int n = kFftSize;
+    proc.output.read(scopeL, scopeR, n);
+    std::vector<std::complex<float>> a((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float w = 0.5f - 0.5f * std::cos(2.0f * juce::MathConstants<float>::pi * (float) i / (float) n);
+        a[(size_t) i] = { 0.5f * (scopeL[(size_t) i] + scopeR[(size_t) i]) * w, 0.0f };
+    }
+    fft(a);
+    const double fs = proc.outputRate.load(), df = fs / n;
+    const float norm = 4.0f / (float) n; // a full-scale sine reads 0 dB
+    if (spectrum.size() != (size_t) kSpectrumColumns)
+        spectrum.assign((size_t) kSpectrumColumns, kSpectrumFloorDb);
+    bool changed = false;
+    for (int c = 0; c < kSpectrumColumns; ++c)
+    {
+        const double f0 = kMinHz * std::pow(kMaxHz / kMinHz, c / (double) kSpectrumColumns);
+        const double f1 = kMinHz * std::pow(kMaxHz / kMinHz, (c + 1) / (double) kSpectrumColumns);
+        int k0 = juce::jlimit(1, n / 2 - 1, (int) std::floor(f0 / df)), k1 = juce::jlimit(k0, n / 2 - 1, (int) std::ceil(f1 / df));
+        float peak = 0.0f;
+        for (int k = k0; k <= k1; ++k)
+            peak = std::max(peak, std::abs(a[(size_t) k]) * norm);
+        const float db = juce::jlimit(kSpectrumFloorDb, 0.0f, 20.0f * std::log10(std::max(peak, 1e-9f)));
+        auto& level = spectrum[(size_t) c];
+        const float next = std::max(db, level - kSpectrumFallDb);
+        changed = changed || std::abs(next - level) > 0.01f;
+        level = next;
+    }
+    return changed;
+}
+
 void ToneView::timerCallback()
 {
+    if (updateSpectrum())
+        repaint();
     const auto p = toneParams();
     const bool same = !curve.empty() && p.gainDb == shown.gainDb && p.lowDb == shown.lowDb && p.midDb == shown.midDb
                    && p.highDb == shown.highDb && p.tightHz == shown.tightHz && p.mudDb == shown.mudDb
@@ -298,8 +368,13 @@ void ToneView::timerCallback()
         return;
     shown = p;
     curve.resize(kCurvePoints + 1);
+    cabCurve.resize(kCurvePoints + 1);
     for (int i = 0; i <= kCurvePoints; ++i)
-        curve[(size_t) i] = drive::toneResponseDb(p, kMinHz * std::pow(kMaxHz / kMinHz, i / (double) kCurvePoints));
+    {
+        const double f = kMinHz * std::pow(kMaxHz / kMinHz, i / (double) kCurvePoints);
+        curve[(size_t) i] = drive::toneResponseDb(p, f);
+        cabCurve[(size_t) i] = drive::cabResponseDb(f);
+    }
     repaint();
 }
 
@@ -413,6 +488,24 @@ void ToneView::paint(juce::Graphics& g)
     g.setColour(ix::colour::display);
     g.fillRoundedRectangle(getLocalBounds().toFloat(), ix::corner);
 
+    // Spectrum of the output, behind everything
+    if (!spectrum.empty())
+    {
+        juce::Path fill;
+        const float top = G.toneTop, bottom = G.driveBottom;
+        fill.startNewSubPath(G.left, bottom);
+        for (int c = 0; c < kSpectrumColumns; ++c)
+        {
+            const float x = G.left + (G.right - G.left) * ((float) c + 0.5f) / (float) kSpectrumColumns;
+            const float t = (spectrum[(size_t) c] - kSpectrumFloorDb) / (kSpectrumTopDb - kSpectrumFloorDb);
+            fill.lineTo(x, bottom - (bottom - top) * juce::jlimit(0.0f, 1.0f, t));
+        }
+        fill.lineTo(G.right, bottom);
+        fill.closeSubPath();
+        g.setColour(ix::colour::dim.withAlpha(0.13f));
+        g.fillPath(fill);
+    }
+
     // Grid: frequencies through both halves, dB on the tone half
     g.setFont(juce::FontOptions(11.0f));
     for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
@@ -491,6 +584,25 @@ void ToneView::paint(juce::Graphics& g)
                 p.startNewSubPath(x, y);
             else
                 p.lineTo(x, y);
+        }
+        // The cabinet's part, under the white curve
+        if (shown.cab)
+        {
+            juce::Path c;
+            for (int i = 0; i <= kCurvePoints; ++i)
+            {
+                const float x = G.left + (G.right - G.left) * (float) i / kCurvePoints;
+                const float y = G.yTone(cabCurve[(size_t) i]);
+                if (i == 0)
+                    c.startNewSubPath(x, y);
+                else
+                    c.lineTo(x, y);
+            }
+            g.setColour(ix::colour::lampOn.withAlpha(0.85f));
+            g.strokePath(c, juce::PathStrokeType(1.5f));
+            g.setFont(juce::FontOptions(11.0f));
+            g.drawText("Cab", juce::Rectangle<float>(G.right - 40.0f, G.yTone(cabCurve.back()) - 16.0f, 36.0f, 14.0f),
+                       juce::Justification::centredRight);
         }
         g.setColour(ix::colour::text);
         g.strokePath(p, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));

@@ -5,6 +5,7 @@
 //   Top: the white curve is what the tone controls do; its points move Tight, Mud, Lead, Presence, Hi-Cut and Air.
 //   Bottom: the pink bands are how hard each band is driven (Gain plus its Low, Mid or High Drive);
 //   the dashed line is Gain, the level the bands are set against.
+//   Behind both: the spectrum of what comes out. With Cab on, an amber line shows the cabinet's part of the curve.
 //
 // The VST3 also lists, saves and deletes your own presets; the demo lists only the three factory presets
 // (plugins/ClearDrive/Source/PresetManager.cpp).
@@ -15,7 +16,7 @@ const PRESETS = [
   { name: 'Lead', values: { gain: 42, lead: 8, leadFreq: 2000, width: 0.2, output: -6 } },
 ];
 const PRESET_TIP = '最初から入っているプリセットです';
-const VIEW_TIP = '白い線は音色のつまみが作る周波数ごとの音量、桃色の帯は帯域ごとの歪みの量です';
+const VIEW_TIP = '白い線は音色、橙色の線はそのうちキャビネットの分、桃色の帯は歪みの量、灰色は出てくる音です';
 const POINT_TIPS = {
   tight: '歪ませる前に低音を削るハイパスです。上げるほど低音が締まります',
   mud: '300 Hz のこもりを削ります',
@@ -65,6 +66,33 @@ export function toneFilters(p) {
     peak(Math.min(5000, top), 1.2, 2.5 * cab), pass(Math.min(p.hiCut, top), false), highShelf(Math.min(12000, 0.4 * FS), p.air)];
 }
 export const toneResponseDb = (filters, hz) => filters.reduce((s, f) => s + magnitudeDb(f, hz), 0);
+// drive::cabResponseDb: the cabinet's part alone
+const CAB_FILTERS = [peak(100, 1.2, 3), peak(400, 1, -3), peak(2500, 1, 2), peak(Math.min(5000, 0.45 * FS), 1.2, 2.5)];
+export const cabResponseDb = (hz) => toneResponseDb(CAB_FILTERS, hz);
+
+// Spectrum: an FFT of the output, the loudest bin in each column, falling slowly when the sound stops
+const SPECTRUM_COLUMNS = 200, SPECTRUM_FLOOR = -90, SPECTRUM_TOP = -6, SPECTRUM_FALL = 1.5; // dB per frame at 30 a second
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2;
+        const vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
@@ -125,6 +153,23 @@ export function mount(api) {
   // ---------- graph ----------
   const box = el.querySelector('.cd-view'), canvas = box.querySelector('canvas'), g = canvas.getContext('2d');
   let hover = null, grab = null, down = null, curve = [], filters = null, shownKey = '';
+  const cabCurve = Array.from({ length: CURVE_POINTS + 1 }, (_, i) => cabResponseDb(MIN_HZ * (MAX_HZ / MIN_HZ) ** (i / CURVE_POINTS)));
+  const spectrum = new Float32Array(SPECTRUM_COLUMNS).fill(SPECTRUM_FLOOR);
+  // samples: interleaved L R, oldest first
+  function updateSpectrum(samples, fs) {
+    const n = samples.length / 2, re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < n; i++) re[i] = 0.5 * (samples[2 * i] + samples[2 * i + 1]) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n));
+    fft(re, im);
+    const df = fs / n, norm = 4 / n; // a full-scale sine reads 0 dB
+    for (let c = 0; c < SPECTRUM_COLUMNS; c++) {
+      const f0 = MIN_HZ * (MAX_HZ / MIN_HZ) ** (c / SPECTRUM_COLUMNS), f1 = MIN_HZ * (MAX_HZ / MIN_HZ) ** ((c + 1) / SPECTRUM_COLUMNS);
+      const k0 = clamp(Math.floor(f0 / df), 1, n / 2 - 1), k1 = clamp(Math.ceil(f1 / df), k0, n / 2 - 1);
+      let peakMag = 0;
+      for (let k = k0; k <= k1; k++) peakMag = Math.max(peakMag, Math.hypot(re[k], im[k]) * norm);
+      const db = clamp(20 * Math.log10(Math.max(peakMag, 1e-9)), SPECTRUM_FLOOR, 0);
+      spectrum[c] = Math.max(db, spectrum[c] - SPECTRUM_FALL);
+    }
+  }
 
   const geo = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -195,6 +240,15 @@ export function mount(api) {
     placeKnobs(G, w);
     const font = (px, bold) => `${bold ? '700 ' : ''}${px}px "Segoe UI", "Yu Gothic UI", system-ui, sans-serif`;
 
+    // Spectrum of the output, behind everything
+    g.fillStyle = 'rgba(155, 157, 161, 0.13)';
+    g.beginPath(); g.moveTo(G.left, G.driveBottom);
+    spectrum.forEach((db, c) => {
+      const t = clamp((db - SPECTRUM_FLOOR) / (SPECTRUM_TOP - SPECTRUM_FLOOR), 0, 1);
+      g.lineTo(G.left + ((G.right - G.left) * (c + 0.5)) / SPECTRUM_COLUMNS, G.driveBottom - (G.driveBottom - G.toneTop) * t);
+    });
+    g.lineTo(G.right, G.driveBottom); g.closePath(); g.fill();
+
     // Grid: frequencies through both halves, dB on the tone half
     g.font = font(11); g.textBaseline = 'middle';
     for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
@@ -238,6 +292,18 @@ export function mount(api) {
     // Tone curve, clipped to its half
     g.save();
     g.beginPath(); g.rect(G.left, G.toneTop, G.right - G.left, G.toneBottom - G.toneTop); g.clip();
+    // The cabinet's part, under the white curve
+    if (v('cab') > 0.5) {
+      g.strokeStyle = 'rgba(240, 164, 58, 0.85)'; g.lineWidth = 1.5;
+      g.beginPath();
+      cabCurve.forEach((db, i) => {
+        const x = G.left + ((G.right - G.left) * i) / CURVE_POINTS, y = yTone(G, db);
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      });
+      g.stroke();
+      g.fillStyle = '#f0a43a'; g.font = font(11); g.textAlign = 'right';
+      g.fillText('Cab', G.right - 4, yTone(G, cabCurve[CURVE_POINTS]) - 9);
+    }
     g.strokeStyle = '#e6e5e1'; g.lineWidth = 2; g.lineJoin = 'round';
     g.beginPath();
     curve.forEach((db, i) => {
@@ -319,5 +385,9 @@ export function mount(api) {
   body.addEventListener('dblclick', later);
   body.addEventListener('focusout', later);
   draw(); mark();
-  return null;
+  return (d) => {
+    if (!d.scope) return;
+    updateSpectrum(d.scope, d.sampleRate ?? 48000);
+    draw();
+  };
 }
