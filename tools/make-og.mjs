@@ -3,7 +3,7 @@
 // Run after a screenshot in site/assets/shots changes:  node tools/make-og.mjs
 // The pages' <meta property="og:*"> tags point at these files.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,11 +13,21 @@ const site = join(root, "site");
 const edge = process.env.EDGE ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const work = mkdtempSync(join(tmpdir(), "og-"));
 
+// Each picture gets its own page file and its own Edge profile: with a shared page, an Edge that hands the
+// job to one already running returns early, the next picture overwrites the page, and the earlier file
+// came out showing the later page (an icon on a blank card). The picture is waited for before going on.
+let count = 0;
 function shoot(html, out, w, h) {
-  const page = join(work, "page.html");
+  const n = count++;
+  const page = join(work, `page-${n}.html`);
   writeFileSync(page, html);
+  rmSync(out, { force: true });
   execFileSync(edge, ["--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
+    `--user-data-dir=${join(work, `profile-${n}`)}`, "--virtual-time-budget=3000",
     `--window-size=${w},${h}`, `--screenshot=${out}`, pathToFileURL(page).href], { stdio: "ignore" });
+  const until = Date.now() + 20000;
+  while (!existsSync(out) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  if (!existsSync(out)) throw new Error(`no picture for ${out}`);
   console.log(`wrote ${out}`);
 }
 
@@ -40,6 +50,8 @@ const plugins = [
   { slug: "widechorus", name: "WideChorus", kind: "ワイドナー・コーラス" },
   { slug: "relativecomp", name: "RelativeComp", kind: "コンプレッサー" },
   { slug: "finetune", name: "FineTune", kind: "ピッチシフター" },
+  { slug: "spacepan", name: "SpacePan", kind: "パン・リバーブ" },
+  { slug: "cleardrive", name: "ClearDrive", kind: "ディストーション" },
 ];
 
 mkdirSync(join(site, "assets", "og"), { recursive: true });
@@ -60,15 +72,15 @@ for (const p of plugins) {
     join(site, "assets", "og", `${p.slug}.png`), 1200, 630);
 }
 
-// Top page: the brand and the three plugins side by side
+// Top page: the brand and the plugins side by side
 shoot(`<!doctype html><meta charset="utf-8"><style>${css}
   .top { position: absolute; left: 64px; top: 56px; right: 64px; }
   .brand { font-size: 56px; gap: 20px; } .brand img { width: 72px; height: 72px; }
   .tag { font-size: 28px; margin-top: 18px; }
-  .row { position: absolute; left: 48px; right: 48px; bottom: 56px; height: 300px; display: flex; gap: 28px; align-items: flex-end; }
+  .row { position: absolute; left: 40px; right: 40px; bottom: 56px; height: 300px; display: flex; gap: 20px; align-items: flex-end; }
   .row figure { flex: 1; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
   .row img { max-width: 100%; max-height: 240px; }
-  figcaption { font-size: 24px; font-weight: 600; }</style>
+  figcaption { font-size: 22px; font-weight: 600; }</style>
   <div class="top"><div class="brand"><img src="${fileUrl("assets/icon.svg")}">infræqnc</div>
     <p class="tag dim">無料の VST3 プラグイン。ブラウザで自分の音源を使って試してからダウンロードできます</p></div>
   <div class="row">${plugins.map((p) => `<figure><img class="shot" src="${fileUrl(`assets/shots/${p.slug}.png`)}"><figcaption>${p.name}</figcaption></figure>`).join("")}</div>`,

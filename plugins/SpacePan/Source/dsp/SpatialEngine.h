@@ -158,6 +158,8 @@ private:
     double shared = 0, sharedStep = 0;              // Doppler delay, gliding
     double sharedFrom = 0, sharedTo = 0;            // ... or crossfading
     int sharedFadePos = -1;
+    bool sharedPending = false;                     // a switch that came during the crossfade, taken up after it
+    double sharedPendingTo = 0;
     DelayLine line;
     // Band-split copies of the input for the direct sound.
     double crossoverHz = 1500.0;

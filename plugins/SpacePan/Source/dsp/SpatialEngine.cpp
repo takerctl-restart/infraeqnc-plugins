@@ -205,6 +205,7 @@ void SourceRenderer::reset()
     split.reset();
     shared = sharedStep = sharedFrom = sharedTo = 0;
     sharedFadePos = -1;
+    sharedPending = false;
     for (auto& tap : taps)
         for (auto& e : tap.ear)
             e = Ear {};
@@ -276,12 +277,22 @@ void SourceRenderer::jumpSharedDelay(double samples)
     shared = sharedTo = samples;
     sharedStep = 0;
     sharedFadePos = -1;
+    sharedPending = false;
 }
 
 void SourceRenderer::setSharedDelay(double samples, int n, bool glide)
 {
     if (sharedFadePos >= 0)
-        return;   // a crossfade is running; the next block picks the value up
+    {
+        // A crossfade is running. A glide waits for the next block; a switch (Doppler on or off again within
+        // the fade) is kept and crossfaded to as soon as this one ends, or it would be lost.
+        if (!glide)
+        {
+            sharedPending = true;
+            sharedPendingTo = samples;
+        }
+        return;
+    }
     if (glide)
     {
         sharedStep = (samples - shared) / std::max(1, n);
@@ -364,6 +375,17 @@ void SourceRenderer::process(const float* in, float inGain, float* directL, floa
         {
             shared = sharedTo;
             sharedFadePos = -1;
+            if (sharedPending)
+            {
+                sharedPending = false;
+                if (sharedPendingTo != shared)
+                {
+                    sharedFrom = shared;
+                    sharedTo = sharedPendingTo;
+                    sharedStep = 0;
+                    sharedFadePos = 0;
+                }
+            }
         }
     }
 }

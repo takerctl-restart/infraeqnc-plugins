@@ -90,6 +90,7 @@ RelativeCompProcessor::RelativeCompProcessor()
                           .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "RelativeComp", createLayout())
 {
+    scratchR.assign (512, 0.0f);   // a mono block before prepareToPlay must not loop on an empty buffer
     auto get = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
     bandMode = get ("bandMode"); link = get ("link"); lookahead = get ("lookahead"); weighting = get ("weighting");
     xLow = get ("xLow"); xHigh = get ("xHigh"); output = get ("output");

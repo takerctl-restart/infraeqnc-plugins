@@ -178,7 +178,7 @@ void PresetPanel::listBoxItemClicked(int row, const juce::MouseEvent&)
     }
     const auto& r = rows[(size_t) row];
     if (r.factory >= 0)
-        proc.presets.loadFactory(r.factory);
+        proc.loadFactoryProgram(r.factory); // the host's program number follows the list
     else
         proc.presets.loadUser(r.name);
     refresh();

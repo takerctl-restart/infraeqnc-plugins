@@ -84,6 +84,8 @@ void ClearDriveProcessor::prepareToPlay(double sampleRate, int)
 void ClearDriveProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    if (buffer.getNumChannels() < 2 || buffer.getNumSamples() <= 0)
+        return; // the output is stereo in every layout this plugin accepts
 
     drive::Params p;
     p.gainDb = value(ParamId::gain);
@@ -115,6 +117,15 @@ void ClearDriveProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 }
 
 juce::AudioProcessorEditor* ClearDriveProcessor::createEditor() { return new ClearDriveEditor(*this); }
+
+void ClearDriveProcessor::loadFactoryProgram(int index)
+{
+    if (!juce::isPositiveAndBelow(index, presets.numFactory()))
+        return;
+    currentProgram = index;
+    presets.loadFactory(index);
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
 
 void ClearDriveProcessor::setCurrentProgram(int index)
 {

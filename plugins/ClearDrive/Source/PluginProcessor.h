@@ -46,6 +46,8 @@ public:
     // The factory presets also appear as the host's program list.
     int getNumPrograms() override { return presets.numFactory(); }
     int getCurrentProgram() override { return currentProgram; }
+    // A factory preset picked in the editor: loads it and makes it the host's current program
+    void loadFactoryProgram(int index);
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override { return presets.factoryName(index); }
     void changeProgramName(int, const juce::String&) override {}

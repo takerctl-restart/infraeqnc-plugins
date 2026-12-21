@@ -468,7 +468,8 @@ void RoomView::mouseDown(const juce::MouseEvent& e)
     downRoom = roomSize->convertFrom0to1(roomSize->getValue());
     downEar = { room().listenerX, room().listenerY };
     downCornerDist = std::max(0.1, f.toMetres(cornerOnScreen(f)).getDistanceFromOrigin());
-    for (auto* p : paramsFor(grab))
+    gesture = paramsFor(grab);   // ended as begun, even if the host changes the path mode meanwhile
+    for (auto* p : gesture)
         p->beginChangeGesture();
     // Grabbing the arc or the line holds it where it is; anywhere else the source comes to the pointer
     if (grab == Grab::Source)
@@ -483,8 +484,9 @@ void RoomView::mouseDrag(const juce::MouseEvent& e)
 
 void RoomView::mouseUp(const juce::MouseEvent&)
 {
-    for (auto* p : paramsFor(grab))
+    for (auto* p : gesture)
         p->endChangeGesture();
+    gesture.clear();
     grab = Grab::None;
 }
 

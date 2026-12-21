@@ -65,6 +65,7 @@ private:
     space::PathPoint downA, downB;
     double downRoom = 10.0, downCornerDist = 1.0;
     juce::Point<double> downEar;          // the ear in the room's metres, at the press
+    std::vector<juce::RangedAudioParameter*> gesture; // the parameters whose change gesture the press began
 };
 
 class SpacePanEditor : public juce::AudioProcessorEditor

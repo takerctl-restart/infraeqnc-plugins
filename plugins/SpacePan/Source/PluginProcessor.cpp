@@ -138,6 +138,8 @@ void SpacePanProcessor::prepareToPlay(double sampleRate, int)
 void SpacePanProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    if (buffer.getNumChannels() < 2 || buffer.getNumSamples() <= 0)
+        return; // the output is stereo in every layout this plugin accepts
 
     engine.setParams(readParams());
     if (engine.latencySamples() != pendingLatency.load())

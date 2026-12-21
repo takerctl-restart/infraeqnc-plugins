@@ -1000,6 +1000,45 @@ void testOutsideRoom()
 
 } // namespace
 
+// Doppler switched back within its 20 ms crossfade (a host's automation, a double click) ends where the last
+// switch says: an impulse a second later arrives at the latency reported for that state.
+void testDopplerFastToggle()
+{
+    const double fs = 48000.0;
+    bool ok = true;
+    std::string detail;
+    for (const bool startOn : { false, true })
+    {
+        SpatialEngine eng;
+        eng.prepare(fs);
+        Params p;
+        p.mix = 0.0;
+        p.doppler = startOn;
+        const int block = 256, impulseAt = 48000;
+        const size_t n = 96000;
+        std::vector<float> in(n, 0.0f), l(n), r(n);
+        in[(size_t) impulseAt] = 1.0f;
+        for (size_t pos = 0; pos < n; pos += block)
+        {
+            const size_t b = pos / block;
+            p.doppler = b < 20 ? startOn : b < 21 ? !startOn : startOn;   // over and back within one fade
+            eng.setParams(p);
+            eng.process(in.data() + pos, nullptr, l.data() + pos, r.data() + pos, (int) std::min<size_t>(block, n - pos));
+        }
+        size_t peak = 0;
+        for (size_t i = 1; i < n; ++i)
+            if (std::abs(l[i]) + std::abs(r[i]) > std::abs(l[peak]) + std::abs(r[peak]))
+                peak = i;
+        const long arrival = (long) peak - impulseAt;
+        // The direct sound's head delay adds a few samples on top of the reported latency
+        const bool good = std::abs(arrival - eng.latencySamples()) < 48;
+        ok = ok && good;
+        detail += fmt(startOn ? " on-off-on: arrives after %.0f, latency %.0f;" : " off-on-off: arrives after %.0f, latency %.0f;",
+                      (double) arrival, (double) eng.latencySamples());
+    }
+    check(ok, "Doppler switched back within its crossfade ends in the right state", detail);
+}
+
 // The ear's place in the room. With Ear: the source keeps its place about the ear, so the direct sound stays
 // and only the room answers differently. In Room: the source stays put and the ear moves away from it; a
 // source that falls behind the ear lands on its side. Moving the ear does not click.
@@ -1085,6 +1124,7 @@ int main(int argc, char** argv)
         { "Path", testPath },
         { "OutsideRoom", testOutsideRoom },
         { "Ear", testEar },
+        { "DopplerFastToggle", testDopplerFastToggle },
     };
     const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
     for (const auto& [name, fn] : tests)
