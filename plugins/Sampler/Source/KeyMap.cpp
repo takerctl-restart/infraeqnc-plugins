@@ -1,0 +1,184 @@
+#include "KeyMap.h"
+#include <map>
+
+namespace keymap {
+namespace {
+
+// The opcodes read here, per header level
+struct Ranges
+{
+    int lokey = -1, hikey = -1;
+    void set(const juce::String& op, int key)
+    {
+        if (op == "key") lokey = hikey = key;
+        else if (op == "lokey") lokey = key;
+        else if (op == "hikey") hikey = key;
+    }
+    void inherit(const Ranges& parent)
+    {
+        if (lokey < 0) lokey = parent.lokey;
+        if (hikey < 0) hikey = parent.hikey;
+    }
+};
+
+struct Scanner
+{
+    Keys keys {};
+    std::map<juce::String, juce::String> defines;
+    Ranges global, master, group, region;
+    bool inRegion = false;
+    std::array<bool, 128> switches {};
+    int swLo = -1, swHi = -1;
+
+    void endRegion()
+    {
+        if (!inRegion)
+            return;
+        Ranges r = region;
+        r.inherit(group);
+        r.inherit(master);
+        r.inherit(global);
+        const int lo = juce::jlimit(0, 127, r.lokey < 0 ? 0 : r.lokey), hi = juce::jlimit(0, 127, r.hikey < 0 ? 127 : r.hikey);
+        for (int k = lo; k <= hi; ++k)
+            keys[(size_t) k] = plays;
+        inRegion = false;
+    }
+
+    void header(const juce::String& name)
+    {
+        endRegion();
+        if (name == "region") { region = {}; inRegion = true; }
+        else if (name == "group") group = {};
+        else if (name == "master") { master = {}; group = {}; }
+        else if (name == "global") { global = {}; master = {}; group = {}; }
+    }
+    Ranges* current(const juce::String& level)
+    {
+        if (level == "region") return &region;
+        if (level == "group") return &group;
+        if (level == "master") return &master;
+        if (level == "global") return &global;
+        return nullptr;
+    }
+
+    juce::String expand(juce::String text) const
+    {
+        // Longest names first, so $A does not eat the start of $AB
+        for (auto it = defines.rbegin(); it != defines.rend(); ++it)
+            text = text.replace(it->first, it->second);
+        return text;
+    }
+
+    void file(const juce::File& f, int depth)
+    {
+        if (depth > 8 || !f.existsAsFile())
+            return;
+        juce::String level;
+        auto text = f.loadFileAsString();
+        // Comments out
+        juce::String clean;
+        for (int i = 0; i < text.length(); ++i)
+        {
+            if (text[i] == '/' && text[i + 1] == '/')
+                while (i < text.length() && text[i] != '\n') ++i;
+            else if (text[i] == '/' && text[i + 1] == '*')
+            {
+                i += 2;
+                while (i < text.length() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
+                ++i;
+                continue;
+            }
+            if (i < text.length())
+                clean += text[i];
+        }
+        for (auto line : juce::StringArray::fromLines(clean))
+        {
+            line = line.trim();
+            if (line.startsWith("#define"))
+            {
+                auto rest = line.substring(7).trim();
+                const auto name = rest.upToFirstOccurrenceOf(" ", false, false).trim();
+                if (name.startsWith("$"))
+                    defines[name] = rest.fromFirstOccurrenceOf(" ", false, false).trim();
+                continue;
+            }
+            if (line.startsWith("#include"))
+            {
+                const auto path = line.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false);
+                file(f.getParentDirectory().getChildFile(expand(path).replace("\\", "/")), depth + 1);
+                continue;
+            }
+            line = expand(line);
+            // Headers and opcodes in the order they come; values here never hold spaces
+            for (int i = 0; i < line.length();)
+            {
+                if (line[i] == '<')
+                {
+                    const int close = line.indexOfChar(i, '>');
+                    if (close < 0) break;
+                    level = line.substring(i + 1, close).trim().toLowerCase();
+                    header(level);
+                    i = close + 1;
+                    continue;
+                }
+                if (juce::CharacterFunctions::isWhitespace(line[i])) { ++i; continue; }
+                int j = i;
+                while (j < line.length() && !juce::CharacterFunctions::isWhitespace(line[j]) && line[j] != '<') ++j;
+                const auto token = line.substring(i, j);
+                i = j;
+                const int eq = token.indexOfChar('=');
+                if (eq <= 0)
+                    continue;
+                const auto op = token.substring(0, eq).toLowerCase(), value = token.substring(eq + 1);
+                const int key = parseKey(value);
+                if (key < 0)
+                    continue;
+                if (op == "sw_lokey") swLo = key;
+                else if (op == "sw_hikey") swHi = key;
+                else if (op == "sw_last" || op == "sw_down" || op == "sw_up" || op == "sw_previous")
+                    switches[(size_t) key] = true;
+                else if (auto* r = current(level))
+                    r->set(op, key);
+            }
+        }
+    }
+};
+
+} // namespace
+
+int parseKey(const juce::String& textIn)
+{
+    const auto text = textIn.trim().toLowerCase();
+    if (text.isEmpty())
+        return -1;
+    if (text.containsOnly("0123456789"))
+        return juce::jlimit(-1, 127, text.getIntValue());
+    static const int semis[] = { 9, 11, 0, 2, 4, 5, 7 }; // a b c d e f g
+    const auto c = text[0];
+    if (c < 'a' || c > 'g')
+        return -1;
+    int note = semis[c - 'a'], i = 1;
+    if (text[i] == '#') { ++note; ++i; }
+    else if (text[i] == 'b') { --note; ++i; }
+    const auto octave = text.substring(i);
+    if (octave.isEmpty() || !octave.containsOnly("-0123456789"))
+        return -1;
+    const int key = (octave.getIntValue() + 1) * 12 + note;
+    return juce::isPositiveAndBelow(key, 128) ? key : -1;
+}
+
+Keys scan(const juce::File& sfz)
+{
+    Scanner s;
+    s.file(sfz, 0);
+    s.endRegion();
+    if (s.swLo >= 0 && s.swHi >= s.swLo)
+        for (int k = s.swLo; k <= std::min(127, s.swHi); ++k)
+            s.switches[(size_t) k] = true;
+    for (int k = 0; k < 128; ++k)
+        if (s.switches[(size_t) k])
+            s.keys[(size_t) k] = keyswitch;
+    return s.keys;
+}
+
+} // namespace keymap

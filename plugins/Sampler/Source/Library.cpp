@@ -36,6 +36,14 @@ juce::File Library::defaultDir()
     return base.getChildFile("infraeqnc").getChildFile("Sampler");
 }
 
+juce::File Library::cacheDir()
+{
+    const auto local = juce::SystemStats::getEnvironmentVariable("LOCALAPPDATA", {});
+    const auto base = juce::File::isAbsolutePath(local) ? juce::File(local)
+                                                        : juce::File::getSpecialLocation(juce::File::tempDirectory);
+    return base.getChildFile("infraeqnc").getChildFile("Sampler").getChildFile("SoundFonts");
+}
+
 void Library::load()
 {
     favs.clear();

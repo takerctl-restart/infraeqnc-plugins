@@ -1,8 +1,10 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "infraeqnc/State.h"
+#include "Library.h"
 
-const juce::Identifier SamplerProcessor::kFileProperty { "instrument" };
+const juce::Identifier SamplerProcessor::kFileProperty { "instrument" }, SamplerProcessor::kBankProperty { "bank" },
+    SamplerProcessor::kProgramProperty { "program" };
 
 juce::AudioProcessorValueTreeState::ParameterLayout SamplerProcessor::createLayout()
 {
@@ -40,8 +42,55 @@ void SamplerProcessor::parameterChanged(const juce::String&, float) { triggerAsy
 
 void SamplerProcessor::handleAsyncUpdate()
 {
-    std::lock_guard<std::mutex> lock(synthLock);
-    synth.setNumVoices((int) value(ParamId::voices));
+    {
+        std::lock_guard<std::mutex> lock(synthLock);
+        synth.setNumVoices((int) value(ParamId::voices));
+    }
+    applyPendingProgram();
+}
+
+void SamplerProcessor::applyPendingProgram()
+{
+    const int pending = pendingProgram.exchange(-1);
+    if (pending < 0 || presets.empty())
+        return;
+    const int bank = pending / 128, program = pending % 128;
+    for (const auto& p : presets)
+        if (p.bank == bank && p.program == program)
+        {
+            loadInstrument(instrumentFile(), bank, program);
+            return;
+        }
+}
+
+int SamplerProcessor::currentPresetIndex() const
+{
+    const int bank = state.state.getProperty(kBankProperty, -1), program = state.state.getProperty(kProgramProperty, -1);
+    for (size_t i = 0; i < presets.size(); ++i)
+        if (presets[i].bank == bank && presets[i].program == program)
+            return (int) i;
+    return -1;
+}
+
+int SamplerProcessor::getCurrentProgram() { return std::max(0, currentPresetIndex()); }
+
+const juce::String SamplerProcessor::getProgramName(int index)
+{
+    return juce::isPositiveAndBelow(index, (int) presets.size()) ? presets[(size_t) index].name : juce::String();
+}
+
+void SamplerProcessor::setCurrentProgram(int index)
+{
+    if (!juce::isPositiveAndBelow(index, (int) presets.size()) || index == currentPresetIndex())
+        return;
+    const auto& p = presets[(size_t) index];
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        loadInstrument(instrumentFile(), p.bank, p.program);
+    else
+    {
+        pendingProgram = p.bank * 128 + p.program;
+        triggerAsyncUpdate();
+    }
 }
 
 bool SamplerProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -71,16 +120,47 @@ void SamplerProcessor::reset()
     sounding.fill(-1);
 }
 
-bool SamplerProcessor::loadInstrument(const juce::File& file)
+bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int program)
 {
+    // A SoundFont plays through an SFZ file written for the chosen preset
+    auto play = file;
+    presets.clear();
+    if (isSoundFont(file))
+    {
+        presets = sf2::presets(file);
+        const sf2::Preset* chosen = presets.empty() ? nullptr : &presets.front();
+        for (const auto& p : presets)
+            if (p.bank == bank && p.program == program)
+                chosen = &p;
+        play = {};
+        if (chosen != nullptr)
+        {
+            bank = chosen->bank;
+            program = chosen->program;
+            play = sf2::toSfz(file, bank, program, Library::cacheDir());
+        }
+    }
     bool ok = false;
     {
         std::lock_guard<std::mutex> lock(synthLock);
-        ok = file.existsAsFile() && synth.loadSfzFile(file.getFullPathName().toStdString());
+        ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
         regions.store(ok ? synth.getNumRegions() : 0);
+        sounding.fill(-1);
     }
-    // A file that is missing now keeps its path, so the project finds it again once the file is back
+    keys = ok ? keymap::scan(play) : keymap::Keys {};
+    // A file that is missing now keeps its path (and preset), so the project finds it again once the file is back
     state.state.setProperty(kFileProperty, file.getFullPathName(), nullptr);
+    if (!presets.empty())
+    {
+        state.state.setProperty(kBankProperty, bank, nullptr);
+        state.state.setProperty(kProgramProperty, program, nullptr);
+    }
+    else if (file.existsAsFile())
+    {
+        state.state.removeProperty(kBankProperty, nullptr);
+        state.state.removeProperty(kProgramProperty, nullptr);
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
     return ok;
 }
 
@@ -129,7 +209,19 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
             sounding[(size_t) in] = -1;
         }
         else if (msg.isController())
+        {
+            // Bank select: the high byte names the bank (as SoundFont players read it), else the low one
+            if (msg.getControllerNumber() == 0)
+                bankSelect = msg.getControllerValue();
+            else if (msg.getControllerNumber() == 32 && bankSelect == 0)
+                bankSelect = msg.getControllerValue();
             synth.cc(at, msg.getControllerNumber(), msg.getControllerValue());
+        }
+        else if (msg.isProgramChange())
+        {
+            pendingProgram = bankSelect * 128 + msg.getProgramChangeNumber();
+            triggerAsyncUpdate();
+        }
         else if (msg.isPitchWheel())
             synth.pitchWheel(at, msg.getPitchWheelValue() - 8192);
         else if (msg.isChannelPressure())
@@ -173,7 +265,7 @@ void SamplerProcessor::setStateInformation(const void* data, int sizeInBytes)
     ix::restoreState(state, data, sizeInBytes);
     const auto file = instrumentFile();
     if (file != juce::File())
-        loadInstrument(file);
+        loadInstrument(file, state.state.getProperty(kBankProperty, -1), state.state.getProperty(kProgramProperty, -1));
 }
 
 juce::AudioProcessorEditor* SamplerProcessor::createEditor() { return new SamplerEditor(*this); }

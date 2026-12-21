@@ -35,7 +35,9 @@ juce_add_plugin(Sampler
 target_sources(Sampler PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/Library.cpp)
+    Source/Library.cpp
+    Source/SoundFont.cpp
+    Source/KeyMap.cpp)
 
 target_include_directories(Sampler PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 
@@ -60,17 +62,17 @@ target_link_libraries(Sampler
 # Offscreen snapshot tool for the VST3 snapshot images (not built by default)
 juce_add_console_app(SamplerShot PRODUCT_NAME "SamplerShot")
 set_target_properties(SamplerShot PROPERTIES EXCLUDE_FROM_ALL TRUE)
-target_sources(SamplerShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp)
+target_sources(SamplerShot PRIVATE Tests/Snapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp Source/SoundFont.cpp Source/KeyMap.cpp)
 target_compile_definitions(SamplerShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_include_directories(SamplerShot PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 target_link_libraries(SamplerShot PRIVATE sfizz::sfizz juce::juce_audio_utils juce::juce_recommended_config_flags)
 
 # What a host sees: latency before prepareToPlay, reset, saved state
 # (an instrument plays only what it is given: Tests/HostSetup.cpp loads a small SFZ for them)
-infraeqnc_host_tests(Sampler Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp Tests/HostSetup.cpp LIBS sfizz::sfizz)
+infraeqnc_host_tests(Sampler Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp Source/SoundFont.cpp Source/KeyMap.cpp Tests/HostSetup.cpp LIBS sfizz::sfizz)
 target_compile_definitions(SamplerHostTests PRIVATE INFRAEQNC_HOST_SETUP=1)
 # The sampler's own controls around sfizz (Transpose, Velocity, Pan, Width)
-infraeqnc_juce_test(SamplerTests Tests/ProcessorTests.cpp Tests/HostSetup.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp
+infraeqnc_juce_test(SamplerTests Tests/ProcessorTests.cpp Tests/HostSetup.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp Source/SoundFont.cpp Source/KeyMap.cpp
                     LIBS sfizz::sfizz)
 add_test(NAME SamplerTests COMMAND SamplerTests)
 infraeqnc_all_tests(Sampler SamplerTests SamplerHostTests)

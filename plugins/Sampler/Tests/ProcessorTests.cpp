@@ -2,6 +2,9 @@
 // Tests/HostSetup.cpp as the instrument.
 #include "../Source/PluginProcessor.h"
 #include "../Source/Library.h"
+#include "../Source/SoundFont.h"
+#include "../Source/KeyMap.h"
+#include <cstdlib>
 #include <cstdio>
 
 void hostTestSetup(juce::AudioProcessor&);
@@ -52,6 +55,79 @@ double frequency(const juce::AudioBuffer<float>& b, int ch)
             ++count;
         }
     return count > 1 ? 48000.0 * (count - 1) / (last - first) : 0.0;
+}
+
+// A SoundFont written by hand: one sample (0.1 s of a 440 Hz sine, root key 69, looped), one instrument that
+// plays it on keys 60 to 72, and three presets: 0:0 "Sine", 0:5 "Sine Up" (an octave up at the preset level)
+// and 128:0 "Drums". With ogg set it is an SF3, the sample being the given bytes as if compressed.
+void writeSoundFont(const juce::File& f, const juce::MemoryBlock* ogg = nullptr)
+{
+    juce::MemoryOutputStream smpl, pdta;
+    if (ogg != nullptr)
+        smpl.write(ogg->getData(), ogg->getSize());
+    else
+    {
+        for (int i = 0; i < 4800; ++i)
+            smpl.writeShort((short) std::lround(16000.0 * std::sin(2.0 * juce::MathConstants<double>::pi * 440.0 * i / 48000.0)));
+        for (int i = 0; i < 46; ++i)
+            smpl.writeShort(0);
+    }
+    auto chunk = [](juce::MemoryOutputStream& to, const char* id, const juce::MemoryOutputStream& data) {
+        to.write(id, 4);
+        to.writeInt((int) data.getDataSize());
+        to.write(data.getData(), data.getDataSize());
+        if (data.getDataSize() & 1)
+            to.writeByte(0);
+    };
+    auto name = [](juce::MemoryOutputStream& to, const char* n) {
+        char buf[20] = {};
+        std::strncpy(buf, n, 19);
+        to.write(buf, 20);
+    };
+    juce::MemoryOutputStream phdr, pbag, pmod, pgen, inst, ibag, imod, igen, shdr;
+    struct P { const char* n; int program, bank, bag; };
+    for (auto p : { P { "Sine", 0, 0, 0 }, P { "Sine Up", 5, 0, 1 }, P { "Drums", 0, 128, 2 }, P { "EOP", 0, 0, 3 } })
+    {
+        name(phdr, p.n);
+        phdr.writeShort((short) p.program); phdr.writeShort((short) p.bank); phdr.writeShort((short) p.bag);
+        phdr.writeInt(0); phdr.writeInt(0); phdr.writeInt(0);
+    }
+    for (int g : { 0, 1, 3, 4 }) { pbag.writeShort((short) g); pbag.writeShort(0); }
+    for (int i = 0; i < 10; ++i) { pmod.writeByte(0); imod.writeByte(0); }
+    auto gen = [](juce::MemoryOutputStream& to, int oper, int amount) { to.writeShort((short) oper); to.writeShort((short) amount); };
+    gen(pgen, 41, 0); gen(pgen, 51, 12); gen(pgen, 41, 0); gen(pgen, 41, 0); gen(pgen, 0, 0);
+    name(inst, "Sine"); inst.writeShort(0);
+    name(inst, "EOI"); inst.writeShort(1);
+    for (int g : { 0, 3 }) { ibag.writeShort((short) g); ibag.writeShort(0); }
+    gen(igen, 43, 60 | (72 << 8)); gen(igen, 54, 1); gen(igen, 53, 0); gen(igen, 0, 0);
+    const int end = ogg != nullptr ? (int) ogg->getSize() : 4800;
+    name(shdr, "sine");
+    for (int v : { 0, end, 0, 4800, 48000 }) shdr.writeInt(v);
+    shdr.writeByte(69); shdr.writeByte(0); shdr.writeShort(0); shdr.writeShort((short) (ogg != nullptr ? 0x11 : 1));
+    name(shdr, "EOS");
+    for (int i = 0; i < 26; ++i) shdr.writeByte(0);
+
+    chunk(pdta, "phdr", phdr); chunk(pdta, "pbag", pbag); chunk(pdta, "pmod", pmod); chunk(pdta, "pgen", pgen);
+    chunk(pdta, "inst", inst); chunk(pdta, "ibag", ibag); chunk(pdta, "imod", imod); chunk(pdta, "igen", igen);
+    chunk(pdta, "shdr", shdr);
+    juce::MemoryOutputStream info, sdta, body, list;
+    juce::MemoryOutputStream ifil;
+    ifil.writeShort(2); ifil.writeShort(1);
+    chunk(info, "ifil", ifil);
+    chunk(sdta, "smpl", smpl);
+    body.write("sfbk", 4);
+    for (auto [type, data] : { std::pair { "INFO", &info }, std::pair { "sdta", &sdta }, std::pair { "pdta", &pdta } })
+    {
+        juce::MemoryOutputStream l;
+        l.write(type, 4);
+        l.write(data->getData(), data->getDataSize());
+        chunk(body, "LIST", l);
+    }
+    juce::MemoryOutputStream riff;
+    riff.write("RIFF", 4);
+    riff.writeInt((int) body.getDataSize());
+    riff.write(body.getData(), body.getDataSize());
+    f.replaceWithData(riff.getData(), riff.getDataSize());
 }
 
 std::unique_ptr<SamplerProcessor> make()
@@ -148,6 +224,84 @@ int main()
         check(found.size() == 4 && found[0].getFileName() == "a.sfz" && next.getFileName() == "a.sfz" && prev.getFileName() == "c.sfz",
               "Library folder: " + juce::String(found.size()) + " instruments found (with the one inside), after c comes "
                   + next.getFileName() + ", before a comes " + prev.getFileName());
+        root.deleteRecursively();
+    }
+    {
+        // SoundFonts: the presets, a preset at the preset level (an octave up), the key range, program change
+        // from MIDI, the preset kept in the saved state; SF3 samples written as they are
+        const auto root = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
+                                         juce::File::tempDirectory).getFullPathName())).getChildFile("SamplerSoundFontTest");
+        root.deleteRecursively();
+        root.createDirectory();
+        // The cache goes under this folder, not the person's own
+#ifdef _WIN32
+        _putenv_s("LOCALAPPDATA", root.getChildFile("local").getFullPathName().toRawUTF8());
+#else
+        setenv("LOCALAPPDATA", root.getChildFile("local").getFullPathName().toRawUTF8(), 1);
+#endif
+        const auto file = root.getChildFile("test.sf2");
+        writeSoundFont(file);
+        const auto list = sf2::presets(file);
+        check(list.size() == 3 && list[0].name == "Sine" && list[1].program == 5 && list[2].bank == 128,
+              "SoundFont: " + juce::String((int) list.size()) + " presets, sorted by bank and program");
+
+        auto p = make();
+        const bool loaded = p->loadInstrument(file, 0, 5);
+        const double up = frequency(play(*p, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100) }), 0);
+        p->reset();
+        const float outside = play(*p, { juce::MidiMessage::noteOn(1, 50, (juce::uint8) 100) }).getMagnitude(0, 0, 48000);
+        const auto& keys = p->keyMap();
+        check(loaded && std::abs(up - 880.0) < 2.0 && outside < 1e-6f && p->getNumPrograms() == 3 && p->getProgramName(1) == "Sine Up"
+                  && p->getCurrentProgram() == 1 && keys[59] == keymap::none && keys[60] == keymap::plays
+                  && keys[72] == keymap::plays && keys[73] == keymap::none
+                  && Library::cacheDir().isAChildOf(root),
+              juce::String::formatted("SoundFont 0:5: %.1f Hz on key 69 (an octave up), key 50 outside the range %.1e, "
+                                      "keys 60-72 marked as playing", up, outside));
+
+        // Program change 0 from MIDI after bank select 0: loaded on the message thread
+        p->reset();
+        play(*p, { juce::MidiMessage::controllerEvent(1, 0, 0), juce::MidiMessage::programChange(1, 0) });
+        p->applyPendingProgram();
+        const double plain = frequency(play(*p, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100) }), 0);
+        check(p->getCurrentProgram() == 0 && std::abs(plain - 440.0) < 1.0,
+              juce::String::formatted("Program change 0: preset %d, %.1f Hz", p->getCurrentProgram(), plain));
+
+        p->setCurrentProgram(1);
+        juce::MemoryBlock saved;
+        p->getStateInformation(saved);
+        auto q = std::make_unique<SamplerProcessor>();
+        q->setStateInformation(saved.getData(), (int) saved.getSize());
+        check(q->getCurrentProgram() == 1 && q->numRegions() == 1,
+              "SoundFont state: opens again on preset " + juce::String(q->getCurrentProgram()));
+
+        juce::MemoryBlock blob;
+        for (int i = 0; i < 301; ++i)
+            blob.append("OggS", 4);
+        const auto sf3 = root.getChildFile("test.sf3");
+        writeSoundFont(sf3, &blob);
+        const auto sfz = sf2::toSfz(sf3, 0, 0, root.getChildFile("cache"));
+        const auto text = sfz.loadFileAsString();
+        juce::MemoryBlock written;
+        sfz.getSiblingFile("samples").getChildFile("0.ogg").loadFileAsData(written);
+        check(text.contains("sample=samples/0.ogg") && text.contains("loop_start=0 loop_end=4799") && written == blob,
+              "SF3: the sample written as Ogg as it is, loop points from the start of the sample");
+        root.deleteRecursively();
+    }
+    {
+        // The key band from an SFZ: #define, header levels, note names, keyswitches
+        const auto root = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
+                                         juce::File::tempDirectory).getFullPathName())).getChildFile("SamplerKeyMapTest");
+        root.createDirectory();
+        const auto sfz = root.getChildFile("k.sfz");
+        sfz.replaceWithText("#define $TOP 72\n<global> sw_lokey=c1 sw_hikey=e1 // switches\n<group> lokey=c4\n"
+                            "<region> sample=a b.wav hikey=$TOP\n/* <region> key=100 */\n<group>\n<region> key=a5 sample=x.wav\n");
+        const auto k = keymap::scan(sfz);
+        int playing = 0;
+        for (auto v : k) playing += v == keymap::plays;
+        check(k[24] == keymap::keyswitch && k[28] == keymap::keyswitch && k[60] == keymap::plays && k[72] == keymap::plays
+                  && k[81] == keymap::plays && k[100] == keymap::none && playing == 14
+                  && keymap::parseKey("c#4") == 61 && keymap::parseKey("db4") == 61 && keymap::parseKey("a-1") == 9,
+              "Key band: keyswitches c1-e1, keys 60-72 and a5 play (" + juce::String(playing) + " keys)");
         root.deleteRecursively();
     }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);

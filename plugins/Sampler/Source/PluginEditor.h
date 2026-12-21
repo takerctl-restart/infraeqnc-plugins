@@ -108,6 +108,7 @@ private:
     void showTab(int index);
     void open(const juce::File& file);   // loads it, adds it to Recent and shows it
     void step(int direction);            // the instrument before or after the loaded one in its folder
+    void choosePreset();                 // a SoundFont's presets in a menu
 
     SamplerProcessor& proc;
     ix::LookAndFeel lnf;
@@ -116,6 +117,7 @@ private:
     Keyboard keyboard;
     juce::TextButton openButton { "Open..." };
     StarButton starButton;
+    juce::TextButton presetButton;
     juce::ArrowButton prevButton { "Previous", 0.5f, ix::colour::dim }, nextButton { "Next", 0.0f, ix::colour::dim };
     LibraryPanel libraryPanel;
     TabBar tabs;
@@ -124,6 +126,8 @@ private:
     juce::Rectangle<int> header, instrumentBar, content, instrumentCard, voiceTitle, outputTitle;
     int outputRuleY = 0;
     juce::String shownName, shownInfo;
+    keymap::Keys shownKeys {};
+    juce::Rectangle<int> keyBand;   // the strip over the keyboard: which keys play, which switch
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SamplerEditor)
 };

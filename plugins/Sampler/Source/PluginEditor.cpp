@@ -4,6 +4,7 @@ namespace {
 inline juce::String U(const char* s) { return juce::String(juce::CharPointer_UTF8(s)); }
 
 constexpr int pad = 16, windowW = 960, windowH = 640, keyboardH = 118, rightW = 264;
+constexpr int presetW = 220;
 constexpr int knobW = 72, dial = 44, textH = 18, labelH = 16, titleH = 22, knobGap = 24;
 
 struct KnobSpec { const char* id; const char* tip; };
@@ -376,6 +377,9 @@ SamplerEditor::SamplerEditor(SamplerProcessor& p)
         libraryPanel.refresh(f);
         timerCallback();
     };
+    presetButton.setTooltip(U(u8"SoundFont の中のどの音色を鳴らすかです"));
+    presetButton.onClick = [this] { choosePreset(); };
+    addChildComponent(presetButton);
     prevButton.setTooltip(U(u8"同じフォルダーの前の音源です"));
     nextButton.setTooltip(U(u8"同じフォルダーの次の音源です"));
     prevButton.onClick = [this] { step(-1); };
@@ -452,6 +456,34 @@ void SamplerEditor::open(const juce::File& file)
     timerCallback();
 }
 
+void SamplerEditor::choosePreset()
+{
+    const auto& presets = proc.soundFontPresets();
+    const int current = proc.currentPresetIndex();
+    // One menu while there is one bank; a submenu per bank otherwise
+    juce::PopupMenu menu;
+    std::map<int, juce::PopupMenu> banks;
+    for (size_t i = 0; i < presets.size(); ++i)
+    {
+        const auto& p = presets[i];
+        banks[p.bank].addItem((int) i + 1, juce::String(p.program).paddedLeft('0', 3) + "  " + p.name, true, (int) i == current);
+    }
+    if (banks.size() == 1)
+        menu = banks.begin()->second;
+    else
+        for (auto& [bank, sub] : banks)
+            menu.addSubMenu("Bank " + juce::String(bank), sub, true, nullptr,
+                            current >= 0 && presets[(size_t) current].bank == bank);
+    juce::Component::SafePointer<SamplerEditor> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetButton).withMinimumWidth(presetButton.getWidth()),
+                       [safe](int result) {
+                           if (safe == nullptr || result <= 0)
+                               return;
+                           safe->proc.setCurrentProgram(result - 1);
+                           safe->timerCallback();
+                       });
+}
+
 void SamplerEditor::step(int direction)
 {
     const auto f = Library::neighbour(proc.instrumentFile(), direction);
@@ -471,6 +503,19 @@ void SamplerEditor::timerCallback()
     starButton.setEnabled(file != juce::File());
     prevButton.setEnabled(file.existsAsFile());
     nextButton.setEnabled(file.existsAsFile());
+    const auto& presets = proc.soundFontPresets();
+    const int preset = proc.currentPresetIndex();
+    presetButton.setVisible(!presets.empty());
+    const auto presetText = preset >= 0 ? juce::String(presets[(size_t) preset].program).paddedLeft('0', 3) + "  "
+                                              + presets[(size_t) preset].name
+                                        : juce::String();
+    if (presetButton.getButtonText() != presetText)
+        presetButton.setButtonText(presetText);
+    if (proc.keyMap() != shownKeys)
+    {
+        shownKeys = proc.keyMap();
+        repaint(keyBand);
+    }
     if (starButton.getToggleState() != fav)
         starButton.setToggleState(fav, juce::dontSendNotification);
     if (name != shownName || info != shownInfo)
@@ -490,13 +535,22 @@ void SamplerEditor::paint(juce::Graphics& g)
     // Instrument bar
     g.setColour(display);
     g.fillRoundedRectangle(instrumentBar.toFloat(), ix::corner);
-    auto bar = instrumentBar.reduced(12, 3).withTrimmedRight(84 + 3 * 28 + 8);
+    auto bar = instrumentBar.reduced(12, 3).withTrimmedRight(84 + 3 * 28 + 8 + (presetButton.isVisible() ? presetW + 8 : 0));
     g.setColour(ix::colour::text);
     g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
     g.drawText(shownName, bar.removeFromTop(18), juce::Justification::centredLeft, true);
     g.setColour(dim);
     g.setFont(juce::FontOptions("Yu Gothic UI", 11.5f, juce::Font::plain));
     g.drawText(shownInfo, bar, juce::Justification::centredLeft, true);
+
+    // Over the keyboard: amber where a key plays, blue where it switches the instrument's articulation
+    for (int k = 21; k <= 108; ++k)
+        if (shownKeys[(size_t) k] != keymap::none)
+        {
+            const auto r = keyboard.getRectangleForKey(k).translated((float) keyboard.getX(), 0.0f);
+            g.setColour(shownKeys[(size_t) k] == keymap::plays ? lampOn : juce::Colour(0xff6fa8dc));
+            g.fillRect(juce::Rectangle<float>(r.getX(), (float) keyBand.getY(), r.getWidth(), (float) keyBand.getHeight()));
+        }
 
     g.setColour(faceLine);
     g.drawHorizontalLine(tabs.getBottom(), (float) pad, (float) (getWidth() - pad));
@@ -534,6 +588,8 @@ void SamplerEditor::resized()
         nextButton.setBounds(row.removeFromRight(28).withSizeKeepingCentre(12, 12));
         prevButton.setBounds(row.removeFromRight(28).withSizeKeepingCentre(12, 12));
         starButton.setBounds(row.removeFromRight(28).withSizeKeepingCentre(24, 24));
+        row.removeFromRight(8);
+        presetButton.setBounds(row.removeFromRight(presetW).reduced(0, 7));
     }
     area.removeFromTop(6);
     tabs.setBounds(area.removeFromTop(30));
@@ -543,7 +599,7 @@ void SamplerEditor::resized()
     const auto keys = area.removeFromBottom(keyboardH);
     keyboard.setBounds(keys);
     keyboard.setKeyWidth((float) keys.getWidth() / 52.0f); // 52 white keys across the width
-    area.removeFromBottom(10);
+    keyBand = area.removeFromBottom(10).removeFromBottom(5).withTrimmedBottom(1).withX(keys.getX()).withWidth(keys.getWidth());
     content = area;
     libraryPanel.setBounds(content);
 

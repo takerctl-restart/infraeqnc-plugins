@@ -13,9 +13,11 @@ public:
 
     // APPDATA as the environment gives it (tests get their own); elsewhere the system's application data folder
     static juce::File defaultDir();
+    // Where SoundFont presets are written as SFZ: LOCALAPPDATA as the environment gives it, like defaultDir
+    static juce::File cacheDir();
     // The files this sampler can open, for file choosers and folder scans
-    static juce::String wildcard() { return "*.sfz"; }
-    static bool canOpen(const juce::File& f) { return f.hasFileExtension("sfz"); }
+    static juce::String wildcard() { return "*.sfz;*.sf2;*.sf3"; }
+    static bool canOpen(const juce::File& f) { return f.hasFileExtension("sfz;sf2;sf3"); }
 
     static constexpr int maxRecent = 30;
 

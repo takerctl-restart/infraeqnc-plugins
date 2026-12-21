@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <sfizz.hpp>
+#include "SoundFont.h"
+#include "KeyMap.h"
 #include <array>
 #include <atomic>
 #include <mutex>
@@ -38,17 +40,28 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // A SoundFont's presets are the host's programs; any other instrument has one
+    int getNumPrograms() override { return std::max(1, (int) presets.size()); }
+    int getCurrentProgram() override;
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // Loads an SFZ file (message thread). Returns false and keeps silent if the file cannot be read.
-    bool loadInstrument(const juce::File& file);
+    // Loads an instrument (message thread): an SFZ file, or a SoundFont's preset (bank, program; -1 for its
+    // first preset), which is written as SFZ under the cache folder first. Returns false and keeps silent if
+    // the file cannot be read.
+    bool loadInstrument(const juce::File& file, int bank = -1, int program = -1);
+    static bool isSoundFont(const juce::File& f) { return f.hasFileExtension("sf2;sf3"); }
+    // The loaded SoundFont's presets (message thread), and the one playing as (bank, program); -1 without one
+    const std::vector<sf2::Preset>& soundFontPresets() const { return presets; }
+    int currentPresetIndex() const;
+    // What each key does in the loaded instrument (message thread)
+    const keymap::Keys& keyMap() const { return keys; }
+    // A program change received from MIDI is loaded on the message thread; this does it now if one waits
+    void applyPendingProgram();
     juce::File instrumentFile() const { return juce::File(state.state.getProperty(kFileProperty).toString()); }
     int numRegions() const { return regions.load(); }
 
@@ -56,7 +69,7 @@ public:
     juce::MidiKeyboardState keyboardState;
 
     juce::AudioProcessorValueTreeState state;
-    static const juce::Identifier kFileProperty;
+    static const juce::Identifier kFileProperty, kBankProperty, kProgramProperty;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -71,6 +84,10 @@ private:
     std::mutex synthLock;            // loading replaces the instrument while the audio thread may render
     std::atomic<int> regions { 0 };
     bool freewheeling = false;       // audio thread only
+    int bankSelect = 0;              // audio thread: the bank chosen by MIDI controllers 0 and 32
+    std::atomic<int> pendingProgram { -1 };   // bank * 128 + program from MIDI, waiting for the message thread
+    std::vector<sf2::Preset> presets;
+    keymap::Keys keys {};
     double rate = 48000.0;
     int maxBlock = 512;
 
