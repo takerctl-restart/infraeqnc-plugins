@@ -194,7 +194,7 @@ export function mount(api) {
     return 'source'; // elsewhere: the source comes to the pointer
   }
   // space::seenFromEar: where the ear hears the source (a point behind the ear lands on its side)
-  const heard = () => fromEar(toEar(pointOnPath(mode(), pointA(), pointB(), v('position'))));
+  const heard = () => fromXY(toEar(pointOnPath(mode(), pointA(), pointB(), v('position'))));
   const setPoint = (az, dist, p) => { set(az, Math.round(p.az * 10) / 10); set(dist, Math.round(p.dist * 100) / 100); };
 
   function dragTo(sx, sy) {
