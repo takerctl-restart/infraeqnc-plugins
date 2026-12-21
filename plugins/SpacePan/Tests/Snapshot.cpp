@@ -50,8 +50,9 @@ int main (int argc, char** argv)
     {
         auto& editor = dynamic_cast<SpacePanEditor&> (*ed);
         const auto pathName = juce::String (proc.state.getParameter ("path")->getCurrentValueAsText());
-        const int added = ix::partmap::write (editor, PartMapAccess::collect (editor), "SpacePan", registry, dir,
-                                              "Path " + pathName + juce::String::fromUTF8 (u8"、Position 30 %、ほかは初期の設定で、試しの音（330 Hz と 660 Hz）を通したところ"));
+        auto shot = ix::partmap::shoot (editor, PartMapAccess::collect (editor),
+                                        "Path " + pathName + juce::String::fromUTF8 (u8"、Position 30 %、ほかは初期の設定で、試しの音（330 Hz と 660 Hz）を通したところ"));
+        const int added = ix::partmap::write ({ shot }, "SpacePan", registry, dir);
         std::printf ("%d new part(s)\n", added);
         ed.reset();
         return 0;

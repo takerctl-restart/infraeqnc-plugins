@@ -71,8 +71,9 @@ Room Room::fromSize(double size)
     r.width = size;
     r.length = size * 1.3;
     r.height = std::clamp(size * 0.35, 2.5, 12.0);
-    // Slightly off-centre, so mirrored walls do not arrive at exactly the same time.
-    r.listenerX = r.width * 0.47;
+    // Centred left to right, so the room answers a source on the left as it does one on the right
+    // (the side walls' echoes reach the two ears, not one); nearer the back wall than the front.
+    r.listenerX = r.width * 0.5;
     r.listenerY = r.length * 0.4;
     r.listenerZ = std::min(1.6, r.height * 0.5);
     return r;

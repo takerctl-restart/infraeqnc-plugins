@@ -45,9 +45,9 @@ int main (int argc, char** argv)
     if (partsMode)
     {
         auto& editor = dynamic_cast<ClearDriveEditor&> (*ed);
-        const int added = ix::partmap::write (editor, PartMapAccess::collect (editor), "ClearDrive",
-                                              juce::File (juce::String (argv[2])), dir,
-                                              juce::String::fromUTF8 (u8"初期の設定で Cab を入れ、試しの音（330 Hz と 660 Hz）を通したところ"));
+        auto shot = ix::partmap::shoot (editor, PartMapAccess::collect (editor),
+                                        juce::String::fromUTF8 (u8"初期の設定で Cab を入れ、試しの音（330 Hz と 660 Hz）を通したところ"));
+        const int added = ix::partmap::write ({ shot }, "ClearDrive", juce::File (juce::String (argv[2])), dir);
         std::printf ("%d new part(s)\n", added);
         ed.reset();
         return 0;

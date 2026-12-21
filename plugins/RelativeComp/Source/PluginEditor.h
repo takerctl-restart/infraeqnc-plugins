@@ -157,6 +157,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     static constexpr int fftOrder = 12, fftSize = 1 << fftOrder, numPoints = 320;
 
     enum class Grab { none, divider, cut, boost, gain, filter, slope };   // filter/slope: index 0 = HPF, 1 = LPF
@@ -220,6 +221,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     static constexpr float topDb = 6.0f, bottomDb = -36.0f;
     float yFor (float db) const;
     bool limiterOn() const { return limitButton.getToggleState(); }
@@ -253,6 +255,7 @@ public:
     void resized() override;
 
 private:
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     void rebind();
 
     RelativeCompProcessor& proc;
@@ -287,6 +290,7 @@ public:
     void resized() override;
 
 private:
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     KnobSet knobs;
     std::array<bool, 3> modes { true, false, false };
 };
@@ -303,6 +307,7 @@ public:
     void tick() { timerCallback(); }     // used by the snapshot tool
 
 private:
+    friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     void timerCallback() override;
 
     RelativeCompProcessor& proc;

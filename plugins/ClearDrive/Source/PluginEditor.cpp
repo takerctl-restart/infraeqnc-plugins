@@ -108,11 +108,14 @@ void PresetPanel::resized()
     auto buttons = r.removeFromBottom(26);
     r.removeFromBottom(6);
     list.setBounds(r);
-    for (auto* b : { &saveButton, &deleteButton, &folderButton })
-    {
-        b->setBounds(buttons.removeFromLeft(64));
-        buttons.removeFromLeft(4);
-    }
+    // Three equal widths across the panel
+    constexpr int gapW = 4;
+    const int w = (buttons.getWidth() - 2 * gapW) / 3;
+    saveButton.setBounds(buttons.removeFromLeft(w));
+    buttons.removeFromLeft(gapW);
+    deleteButton.setBounds(buttons.removeFromLeft(w));
+    buttons.removeFromLeft(gapW);
+    folderButton.setBounds(buttons); // takes the pixel or two the division leaves
 }
 
 void PresetPanel::refresh()

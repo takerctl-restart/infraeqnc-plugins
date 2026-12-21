@@ -28,6 +28,7 @@ const std::vector<KnobSpec> kSections[kNumSections] = {
 };
 
 const char* kRoomTip = u8"耳と音源の位置関係のイメージです";
+const char* kCornerTip = u8"部屋の大きさを変えます";
 const char* kPathNames[3] = { "Free", "Circle", "Line" };
 const char* kPathTips[3] = { u8"音源を好きな位置に置きます",
                              u8"耳を中心に、A から B まで回り込みます",
@@ -65,7 +66,6 @@ RoomView::RoomView(SpacePanProcessor& p)
       bAz(p.state.getParameter(ParamId::bAzimuth)), bDist(p.state.getParameter(ParamId::bDistance)),
       position(p.state.getParameter(ParamId::position)), roomSize(p.state.getParameter(ParamId::roomSize))
 {
-    setTooltip(U(kRoomTip));
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
     startTimerHz(30);
 }
@@ -76,7 +76,14 @@ space::PathMode RoomView::mode() const
 }
 space::PathPoint RoomView::pointA() const { return { aAz->convertFrom0to1(aAz->getValue()), aDist->convertFrom0to1(aDist->getValue()) }; }
 space::PathPoint RoomView::pointB() const { return { bAz->convertFrom0to1(bAz->getValue()), bDist->convertFrom0to1(bDist->getValue()) }; }
-bool RoomView::snapOn() const { return (bool) proc.state.state.getProperty(kSnapProperty, false); }
+bool RoomView::snapOn() const { return (bool) proc.state.state.getProperty(kSnapProperty, true); }
+
+// The corner has its own tip; the rest of the room shares one
+juce::String RoomView::getTooltip()
+{
+    const auto f = frame();
+    return U(getMouseXYRelative().toFloat().getDistanceFrom(cornerOnScreen(f)) < 9.0f ? kCornerTip : kRoomTip);
+}
 
 RoomView::Frame RoomView::frame() const { return grab != Grab::None ? frozen : fitFrame(); }
 
@@ -474,7 +481,7 @@ SpacePanEditor::SpacePanEditor(SpacePanProcessor& p) : AudioProcessorEditor(&p),
     pathAtt->sendInitialUpdate();
 
     snapButton.setTooltip(U(u8"点を背景の目盛りにそろえます"));
-    snapButton.setToggleState((bool) proc.state.state.getProperty(kSnapProperty, false), juce::dontSendNotification);
+    snapButton.setToggleState((bool) proc.state.state.getProperty(kSnapProperty, true), juce::dontSendNotification); // on until turned off
     snapButton.onClick = [this] { proc.state.state.setProperty(kSnapProperty, snapButton.getToggleState(), nullptr); };
     snapButton.setClickingTogglesState(true);
     addAndMakeVisible(snapButton);

@@ -20,6 +20,7 @@ public:
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
 
 private:
     // Listener-centred metres: x to the right, y to the front

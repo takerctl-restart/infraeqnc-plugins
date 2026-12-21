@@ -7,7 +7,8 @@
 //
 //   ix::partmap::Part      one part: a key that does not change, its box in editor pixels, and whether it is an
 //                          area holding other parts (drawn in another colour)
-//   ix::partmap::write     reads the registry, adds new keys, draws the picture and writes the table
+//   ix::partmap::shoot     takes the editor in its current state, with the parts found in it
+//   ix::partmap::write     reads the registry, adds new keys, draws each picture and writes one table
 //   ix::partmap::addUnlisted  every visible child component not covered by a listed part, so a new control
 //                          shows up with a number even before the collector knows about it
 
@@ -116,38 +117,31 @@ inline void writeRegistry (const juce::File& f, const juce::String& plugin, cons
 
 inline juce::String cell (juce::String t) { return t.replace ("|", "\\|").replace ("\n", " "); }
 
-// Returns the number of parts that were new to the registry.
-inline int write (juce::Component& editor, std::vector<Part> parts, const juce::String& plugin,
-                  const juce::File& registry, const juce::File& outDir, const juce::String& stateNote)
+// One picture of the window in one state, with the parts found in it
+struct Shot
 {
-    auto entries = readRegistry (registry);
-    int next = 1, added = 0;
-    for (const auto& e : entries) next = std::max (next, e.no + 1);
-    std::map<juce::String, int> numberOf;
-    for (const auto& e : entries) numberOf[e.key] = e.no;
-    std::set<juce::String> seen;
-    for (const auto& p : parts)
-    {
-        seen.insert (p.key);
-        if (numberOf.count (p.key) == 0)
-        {
-            numberOf[p.key] = next;
-            entries.push_back ({ next, p.key, p.name.isNotEmpty() ? p.name : "(new) " + p.key, p.code, {} });
-            std::printf ("new part %d: %s\n", next, p.key.toRawUTF8());
-            ++next; ++added;
-        }
-    }
-    writeRegistry (registry, plugin, entries);
+    juce::String suffix;   // "" for the only picture, else part of the file name: <plugin>-parts-<suffix>.png
+    juce::String label;    // the state, for the table
+    juce::Image image;
+    std::vector<Part> parts;
+};
 
-    // Picture: the editor at twice the size, areas in amber, controls in cyan, a numbered tag on each
+// Takes the editor as it is now. Call again after changing the state for another picture.
+inline Shot shoot (juce::Component& editor, std::vector<Part> parts, const juce::String& label, const juce::String& suffix = {})
+{
+    auto img = editor.createComponentSnapshot (editor.getLocalBounds(), true, 2.0f).convertedToFormat (juce::Image::ARGB);
+    return { suffix, label, juce::Image (juce::SoftwareImageType().convert (img)), std::move (parts) };   // drawn on the CPU from here
+}
+
+// Draws the boxes and numbers onto a shot's image (twice the editor's size): areas in amber, controls in cyan
+inline void drawNumbers (Shot& shot, std::map<juce::String, int>& numberOf)
+{
     constexpr float scale = 2.0f;
-    auto img = editor.createComponentSnapshot (editor.getLocalBounds(), true, scale).convertedToFormat (juce::Image::ARGB);
-    img = juce::Image (juce::SoftwareImageType().convert (img));   // drawn on the CPU, so it is complete when saved
-    {
-    juce::Graphics g (img);
+    auto parts = shot.parts;
+    juce::Graphics g (shot.image);
     const juce::Colour areaCol { 0xffffb020 }, partCol { 0xff20e0ff };
     const juce::Font font { juce::FontOptions (19.0f, juce::Font::bold) };
-    const auto bounds = img.getBounds().toFloat();
+    const auto bounds = shot.image.getBounds().toFloat();
     std::vector<juce::Rectangle<float>> tags;
 
     // Areas first so the controls inside them are drawn on top
@@ -172,9 +166,9 @@ inline int write (juce::Component& editor, std::vector<Part> parts, const juce::
             tries = { { b.getRight() + 1.0f, b.getCentreY() - h / 2, w, h }, { b.getX() - w - 1.0f, b.getCentreY() - h / 2, w, h },
                       { b.getRight() + 1.0f, b.getY() - h, w, h }, { b.getX() - w - 1.0f, b.getBottom(), w, h },
                       { b.getX(), b.getBottom() + 1.0f, w, h }, { b.getX(), b.getY() - h - 1.0f, w, h } };
-        else   // over the top-left corner, else just inside it: away from a corner it could be read as a neighbour's
+        else   // over the top-left corner, else just inside the top-right one (names start at the left)
             tries = { { b.getX(), b.getY() - h, w, h }, { b.getCentreX() - w / 2, b.getY() - h, w, h },
-                      { b.getX() + 2.0f, b.getY() + 2.0f, w, h }, { b.getRight() - w - 2.0f, b.getY() + 2.0f, w, h },
+                      { b.getRight() - w - 2.0f, b.getY() + 2.0f, w, h }, { b.getX() + 2.0f, b.getY() + 2.0f, w, h },
                       { b.getX() + 2.0f, b.getBottom() - h - 2.0f, w, h }, { b.getRight() - w - 2.0f, b.getBottom() - h - 2.0f, w, h },
                       { b.getRight() - w, b.getY() - h, w, h }, { b.getX() - w, b.getY(), w, h }, { b.getRight(), b.getY(), w, h },
                       { b.getX(), b.getBottom(), w, h } };
@@ -182,7 +176,6 @@ inline int write (juce::Component& editor, std::vector<Part> parts, const juce::
         auto score = [&] (juce::Rectangle<float> r, size_t index)   // 0 is clear; tags on tags count most
         {
             int n = index >= preferred ? 1 : 0;
-
             for (const auto& o : tags) n += o.intersects (r) ? 100 : 0;
             for (const auto& c : controls) n += (c.intersects (r) && ! c.contains (b.reduced (2.0f))) ? 2 : 0;   // worse than covering its own
             return n;
@@ -205,28 +198,79 @@ inline int write (juce::Component& editor, std::vector<Part> parts, const juce::
         g.setFont (font);
         g.drawText (t, tag, juce::Justification::centred);
     }
-    } // the Graphics finishes here, before the picture is written
+}
+
+// Numbers every part of every shot (new keys go to the end of the registry), writes each picture and one
+// table. Returns the number of parts that were new to the registry.
+inline int write (std::vector<Shot> shots, const juce::String& plugin, const juce::File& registry, const juce::File& outDir)
+{
+    auto entries = readRegistry (registry);
+    int next = 1, added = 0;
+    for (const auto& e : entries) next = std::max (next, e.no + 1);
+    std::map<juce::String, int> numberOf;
+    for (const auto& e : entries) numberOf[e.key] = e.no;
+    std::map<juce::String, juce::StringArray> seenIn;   // key -> the pictures it is in
+    for (const auto& shot : shots)
+        for (const auto& p : shot.parts)
+        {
+            seenIn[p.key].addIfNotAlreadyThere (shot.label);
+            if (numberOf.count (p.key) == 0)
+            {
+                numberOf[p.key] = next;
+                entries.push_back ({ next, p.key, p.name.isNotEmpty() ? p.name : "(new) " + p.key, p.code, {} });
+                std::printf ("new part %d: %s\n", next, p.key.toRawUTF8());
+                ++next; ++added;
+            }
+        }
+    writeRegistry (registry, plugin, entries);
+
     const auto slug = plugin.toLowerCase();
+    auto fileOf = [&] (const Shot& s) { return slug + "-parts" + (s.suffix.isEmpty() ? juce::String() : "-" + s.suffix) + ".png"; };
+    for (auto& shot : shots)
     {
-        juce::FileOutputStream os (outDir.getChildFile (slug + "-parts.png"));
+        drawNumbers (shot, numberOf);
+        juce::FileOutputStream os (outDir.getChildFile (fileOf (shot)));
         os.setPosition (0); os.truncate();
-        juce::PNGImageFormat().writeImageToStream (img, os);
+        juce::PNGImageFormat().writeImageToStream (shot.image, os);
     }
 
     // Table, in number order
+    const bool many = shots.size() > 1;
     std::sort (entries.begin(), entries.end(), [] (const Entry& a, const Entry& b) { return a.no < b.no; });
     juce::String md;
-    md << "# " << plugin << " の部品の番号\n\n"
-       << "画像 `" << slug << "-parts.png` の番号と、部品の名前、コード上の名前の対応です。"
-       << "番号は変わりません。部品が増えたときは後ろに新しい番号が付き、なくなった部品の番号は欠番として残ります。"
-       << "橙色の枠はほかの部品を含む領域、水色の枠は一つの部品です。\n\n"
-       << "画像の状態：" << stateNote << "\n\n"
-       << "| 番号 | 部品 | コード上の名前 | メモ |\n|---:|---|---|---|\n";
+    md << "# " << plugin << " の部品の番号\n\n";
+    if (many)
+    {
+        md << "画像";
+        for (size_t i = 0; i < shots.size(); ++i) md << (i > 0 ? "、" : "") << "`" << fileOf (shots[i]) << "`";
+        md << " の番号と、部品の名前、コード上の名前の対応です。どの画像でも、同じ部品には同じ番号が付いています。";
+    }
+    else
+        md << "画像 `" << fileOf (shots[0]) << "` の番号と、部品の名前、コード上の名前の対応です。";
+    md << "番号は変わりません。部品が増えたときは後ろに新しい番号が付き、なくなった部品の番号は欠番として残ります。"
+       << "橙色の枠はほかの部品を含む領域、水色の枠は一つの部品です。\n\n";
+    if (many)
+    {
+        md << "画像の状態：\n\n";
+        for (const auto& s : shots) md << "- `" << fileOf (s) << "`（" << s.label << "）\n";
+        md << "\n| 番号 | 部品 | コード上の名前 | 出ている画像 | メモ |\n|---:|---|---|---|---|\n";
+    }
+    else
+        md << "画像の状態：" << shots[0].label << "\n\n| 番号 | 部品 | コード上の名前 | メモ |\n|---:|---|---|---|\n";
     for (const auto& e : entries)
     {
         auto note = e.note;
-        if (seen.count (e.key) == 0) note = (note.isEmpty() ? juce::String() : note + " ") + juce::String::fromUTF8 (u8"（この画像には出ていません）");
-        md << "| " << e.no << " | " << cell (e.name) << " | " << cell (e.code) << " | " << cell (note) << " |\n";
+        const auto& in = seenIn[e.key];
+        if (many)
+        {
+            const auto where = in.isEmpty() ? juce::String::fromUTF8 (u8"（どの画像にも出ていません）") : in.joinIntoString (", ");
+            md << "| " << e.no << " | " << cell (e.name) << " | " << cell (e.code) << " | " << cell (where) << " | " << cell (note) << " |\n";
+        }
+        else
+        {
+            if (in.isEmpty()) note = (note.isEmpty() ? juce::String() : note + " ") + juce::String::fromUTF8 (u8"（この画像には出ていません）");
+            md << "| " << e.no << " | " << cell (e.name) << " | " << cell (e.code) << " | " << cell (note) << " |\n";
+        }
     }
     outDir.getChildFile (slug + "-parts.md").replaceWithText (md, false, false, "\n");
     return added;

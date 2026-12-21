@@ -8,6 +8,7 @@
 // A and B move on their own in Circle and Line. The room's corner sets Room Size.
 
 const ROOM_TIP = '耳と音源の位置関係のイメージです';
+const CORNER_TIP = '部屋の大きさを変えます';
 const PATH_TIPS = ['音源を好きな位置に置きます', '耳を中心に、A から B まで回り込みます', 'A から B まで、まっすぐ進みます'];
 const PATH_ORDER = [1, 0, 2]; // buttons in the order shown: Circle, Free, Line
 const SNAP_TIP = '点を背景の目盛りにそろえます';
@@ -18,7 +19,7 @@ const RAD = Math.PI / 180;
 // space::Room::fromSize and Room::rt60
 function roomFor(size) {
   const r = { width: size, length: size * 1.3, height: Math.min(12, Math.max(2.5, size * 0.35)) };
-  r.listenerX = r.width * 0.47;
+  r.listenerX = r.width * 0.5;
   r.listenerY = r.length * 0.4;
   return r;
 }
@@ -59,7 +60,7 @@ export function mount(api) {
   el.innerHTML = `${api.header()}<div class="ix-body"><div class="sp-left">
       <div class="sp-room" role="application" tabindex="0" aria-label="部屋の図" title="${ROOM_TIP}"><canvas></canvas></div>
       <div class="sp-under"><div class="sp-paths" role="radiogroup" aria-label="Path"></div>
-        <button class="lamp sp-snap" type="button" aria-pressed="false" title="${SNAP_TIP}">Snap</button></div>
+        <button class="lamp sp-snap" type="button" aria-pressed="true" title="${SNAP_TIP}">Snap</button></div>
     </div><div class="sp-sections"></div></div>`;
 
   const body = el.querySelector('.sp-sections');
@@ -112,7 +113,7 @@ export function mount(api) {
     if (k) k.style.opacity = mode() === 0 ? '0.45' : '';
     draw();
   }
-  let snap = false;
+  let snap = true; // on until turned off, as in the VST3
   const snapBtn = el.querySelector('.sp-snap');
   snapBtn.addEventListener('click', () => { snap = !snap; snapBtn.setAttribute('aria-pressed', String(snap)); });
 
@@ -298,7 +299,10 @@ export function mount(api) {
     // Grabbing the arc or the line holds it where it is; anywhere else the source comes to the pointer
     if (grab === 'source') dragTo(sx, sy); else draw();
   });
-  box.addEventListener('pointermove', (e) => { if (grab) dragTo(...local(e)); });
+  box.addEventListener('pointermove', (e) => {
+    if (grab) { dragTo(...local(e)); return; }
+    box.title = hitTest(...local(e), fitFrame()) === 'corner' ? CORNER_TIP : ROOM_TIP; // the corner has its own tip
+  });
   box.addEventListener('pointerup', () => { grab = null; draw(); });
   box.addEventListener('pointercancel', () => { grab = null; draw(); });
   box.addEventListener('dblclick', (e) => {

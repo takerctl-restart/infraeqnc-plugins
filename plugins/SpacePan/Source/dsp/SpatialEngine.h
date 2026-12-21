@@ -61,7 +61,7 @@ constexpr double kDopplerMaxSpeed = 40.0; // m/s
 struct Room
 {
     double width = 10, length = 13, height = 3.5;
-    double listenerX = 4.7, listenerY = 5.2, listenerZ = 1.6;
+    double listenerX = 5.0, listenerY = 5.2, listenerZ = 1.6;
 
     static Room fromSize(double size);
     double volume() const { return width * length * height; }
