@@ -67,6 +67,14 @@ target_compile_definitions(SamplerShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=
 target_include_directories(SamplerShot PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 target_link_libraries(SamplerShot PRIVATE sfizz::sfizz juce::juce_audio_utils juce::juce_recommended_config_flags)
 
+# Offline render of an instrument into a WAV file, for listening and measuring (not built by default)
+juce_add_console_app(SamplerRender PRODUCT_NAME "SamplerRender")
+set_target_properties(SamplerRender PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(SamplerRender PRIVATE Tests/Render.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp Source/SoundFont.cpp Source/KeyMap.cpp)
+target_compile_definitions(SamplerRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_include_directories(SamplerRender PRIVATE "${CMAKE_SOURCE_DIR}/shared")
+target_link_libraries(SamplerRender PRIVATE sfizz::sfizz juce::juce_audio_utils juce::juce_recommended_config_flags)
+
 # What a host sees: latency before prepareToPlay, reset, saved state
 # (an instrument plays only what it is given: Tests/HostSetup.cpp loads a small SFZ for them)
 infraeqnc_host_tests(Sampler Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Library.cpp Source/SoundFont.cpp Source/KeyMap.cpp Tests/HostSetup.cpp LIBS sfizz::sfizz)
