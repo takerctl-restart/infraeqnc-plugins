@@ -11,6 +11,10 @@
 #include <random>
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+#ifdef INFRAEQNC_HOST_SETUP
+// An instrument needs something to play: the plugin's own Tests/HostSetup.cpp gives it a small one
+void hostTestSetup (juce::AudioProcessor&);
+#endif
 
 namespace
 {
@@ -22,12 +26,19 @@ void check (bool ok, const juce::String& what)
     if (! ok) ++failures;
 }
 
-std::unique_ptr<juce::AudioProcessor> make() { return std::unique_ptr<juce::AudioProcessor> (createPluginFilter()); }
+std::unique_ptr<juce::AudioProcessor> make()
+{
+    std::unique_ptr<juce::AudioProcessor> p (createPluginFilter());
+#ifdef INFRAEQNC_HOST_SETUP
+    hostTestSetup (*p);
+#endif
+    return p;
+}
 
 int channels (juce::AudioProcessor& p) { return juce::jmax (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels()); }
 
-// Plays numSamples through the plugin in blocks; noise (when given) feeds every input channel, sidechain included.
-// Returns the output peak.
+// Plays numSamples through the plugin in blocks; noise (when given) feeds every input channel, sidechain included,
+// and an instrument (a plugin that takes MIDI) gets a held middle C instead. Returns the output peak.
 float play (juce::AudioProcessor& p, int numSamples, std::mt19937* noise)
 {
     std::normal_distribution<float> nd (0.0f, 0.2f);
@@ -41,6 +52,9 @@ float play (juce::AudioProcessor& p, int numSamples, std::mt19937* noise)
             for (int c = 0; c < p.getTotalNumInputChannels(); ++c)
                 for (int i = 0; i < 512; ++i)
                     buf.setSample (c, i, nd (*noise));
+        midi.clear();
+        if (noise != nullptr && done == 0 && p.acceptsMidi())
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
         p.processBlock (buf, midi);
         for (int c = 0; c < p.getTotalNumOutputChannels(); ++c)
         {
