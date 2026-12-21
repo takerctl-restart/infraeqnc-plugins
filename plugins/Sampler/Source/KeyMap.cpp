@@ -29,6 +29,25 @@ struct Scanner
     bool inRegion = false;
     std::array<bool, 128> switches {};
     int swLo = -1, swHi = -1;
+    Controls controls;
+    juce::File root;              // the instrument's folder: paths count from it
+    juce::String defaultPath;
+
+    // An opcode of the <control> header
+    void control(const juce::String& op, const juce::String& value)
+    {
+        auto number = [&](const char* prefix) { return op.substring((int) strlen(prefix)).getIntValue(); };
+        if (op == "default_path")
+            defaultPath = value.replace("\\", "/");
+        else if (op == "image")
+            controls.image = root.getChildFile(defaultPath + value.replace("\\", "/"));
+        else if (op.startsWith("label_cc"))
+            controls.labels.emplace_back(number("label_cc"), value);
+        else if (op.startsWith("set_hdcc"))
+            controls.defaults[number("set_hdcc")] = juce::jlimit(0.0f, 1.0f, value.getFloatValue());
+        else if (op.startsWith("set_cc"))
+            controls.defaults[number("set_cc")] = juce::jlimit(0.0f, 1.0f, value.getFloatValue() / 127.0f);
+    }
 
     void endRegion()
     {
@@ -129,7 +148,27 @@ struct Scanner
                 const int eq = token.indexOfChar('=');
                 if (eq <= 0)
                     continue;
-                const auto op = token.substring(0, eq).toLowerCase(), value = token.substring(eq + 1);
+                const auto op = token.substring(0, eq).toLowerCase();
+                auto value = token.substring(eq + 1);
+                if (level == "control")
+                {
+                    // A controller's name may hold spaces: the words up to the next opcode
+                    if (op.startsWith("label_cc"))
+                        for (;;)
+                        {
+                            int k = i;
+                            while (k < line.length() && juce::CharacterFunctions::isWhitespace(line[k])) ++k;
+                            int e = k;
+                            while (e < line.length() && !juce::CharacterFunctions::isWhitespace(line[e]) && line[e] != '<') ++e;
+                            const auto word = line.substring(k, e);
+                            if (word.isEmpty() || word.containsChar('='))
+                                break;
+                            value << " " << word;
+                            i = e;
+                        }
+                    control(op, value);
+                    continue;
+                }
                 const int key = parseKey(value);
                 if (key < 0)
                     continue;
@@ -167,9 +206,18 @@ int parseKey(const juce::String& textIn)
     return juce::isPositiveAndBelow(key, 128) ? key : -1;
 }
 
+Controls controls(const juce::File& sfz)
+{
+    Scanner s;
+    s.root = sfz.getParentDirectory();
+    s.file(sfz, 0);
+    return s.controls;
+}
+
 Keys scan(const juce::File& sfz)
 {
     Scanner s;
+    s.root = sfz.getParentDirectory();
     s.file(sfz, 0);
     s.endRegion();
     if (s.swLo >= 0 && s.swHi >= s.swLo)

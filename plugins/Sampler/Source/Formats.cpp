@@ -124,7 +124,7 @@ juce::File audioFiles(const juce::File& audio, const juce::File& cacheDir)
     return writeSfz(audio, cacheDir, sfz);
 }
 
-juce::File decentSampler(const juce::File& file, const juce::File& cacheDir)
+juce::File decentSampler(const juce::File& file, const juce::File& cacheDir, std::unique_ptr<instui::Model>* modelOut)
 {
     const auto xml = juce::XmlDocument::parse(file);
     if (xml == nullptr || !xml->hasTagName("DecentSampler"))
@@ -133,8 +133,16 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir)
     if (groups == nullptr)
         return {};
 
+    // The screen first: the settings its controls move are written below as controllers, starting where they start
+    auto model = instui::fromDecentSampler(*xml, file.getParentDirectory());
+    static const std::vector<instui::Target> none;
+    const auto& targets = model != nullptr ? model->targets : none;
+
     juce::String sfz;
-    sfz << "// " << file.getFileName() << "\n<control> default_path=" << folderPath(file.getParentDirectory()) << "\n";
+    sfz << "// " << file.getFileName() << "\n<control> default_path=" << folderPath(file.getParentDirectory());
+    for (size_t t = 0; t < targets.size(); ++t)
+        sfz << " set_hdcc" << targets[t].cc << "=" << num(model->ccValue((int) t));
+    sfz << "\n";
     std::map<juce::String, int> tagNumbers;   // DecentSampler tags as SFZ group numbers
     auto tagNumber = [&](const juce::String& tag) {
         auto it = tagNumbers.find(tag);
@@ -144,10 +152,42 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir)
     };
     int regions = 0;
 
+    int groupIndex = -1;
     for (const auto* group : groups->getChildWithTagNameIterator("group"))
     {
-        if (group->getStringAttribute("enabled", "true").equalsIgnoreCase("false"))
+        ++groupIndex;
+        auto boundHere = [&](const instui::Target& t) {
+            return t.scope == instui::Target::inInstrument || (t.scope == instui::Target::inGroup && t.group == groupIndex);
+        };
+        auto bound = [&](const char* parameter, instui::Target::Scope scope) {
+            for (const auto& t : targets)
+                if (t.parameter == parameter && t.scope == scope && (scope != instui::Target::inGroup || t.group == groupIndex))
+                    return true;
+            return false;
+        };
+        if (group->getStringAttribute("enabled", "true").equalsIgnoreCase("false") && !bound("ENABLED", instui::Target::inGroup))
             continue;
+        // The group's first filter, as sfizz's filter on each of its regions
+        juce::String filter;
+        int filterIndex = -1;
+        if (const auto* fxs = group->getChildByName("effects"))
+        {
+            int index = 0;
+            for (const auto* e : fxs->getChildWithTagNameIterator("effect"))
+            {
+                const auto type = e->getStringAttribute("type").toLowerCase();
+                const char* sfzType = type == "lowpass" || type == "lowpass_4pl" ? "lpf_4p" : type == "lowpass_1pl" ? "lpf_1p"
+                                    : type == "highpass" ? "hpf_2p" : type == "bandpass" ? "bpf_2p" : nullptr;
+                if (sfzType != nullptr && filterIndex < 0)
+                {
+                    filterIndex = index;
+                    const double q = e->getDoubleAttribute("resonance", e->getDoubleAttribute("q", 0.7));
+                    filter << " fil_type=" << sfzType << " cutoff=" << num(e->getDoubleAttribute("frequency", 22000.0))
+                           << " resonance=" << num(std::max(0.0, juce::Decibels::gainToDecibels(q / 0.7)));
+                }
+                ++index;
+            }
+        }
         // The most specific level that sets an attribute wins (volume, pan offsets and tuning are combined below)
         int seqCount = 0;
         for (const auto* s : group->getChildWithTagNameIterator("sample"))
@@ -167,6 +207,11 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir)
             const auto path = s->getStringAttribute("path").replaceCharacter('\\', '/');
             if (path.isEmpty() || !s->hasAttribute("rootNote"))
                 continue;
+            const auto tags = juce::StringArray::fromTokens(attr("tags"), ",", "");
+            std::vector<const instui::Target*> mine;   // the controllers that move this region's settings
+            for (const auto& t : targets)
+                if (boundHere(t) || (t.scope == instui::Target::inTag && tags.contains(t.tag)))
+                    mine.push_back(&t);
             sfz << "<region> sample=" << path << " pitch_keycenter=" << s->getIntAttribute("rootNote");
             sfz << " lokey=" << s->getIntAttribute("loNote", 0) << " hikey=" << s->getIntAttribute("hiNote", 127);
             sfz << " lovel=" << s->getIntAttribute("loVel", 0) << " hivel=" << s->getIntAttribute("hiVel", 127);
@@ -175,20 +220,32 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir)
             if (s->hasAttribute("end"))
                 sfz << " end=" << s->getIntAttribute("end");
 
-            const double tune = groups->getDoubleAttribute("globalTuning") + group->getDoubleAttribute("groupTuning")
-                                + s->getDoubleAttribute("tuning");
-            if (tune != 0.0)
-                sfz << " tune=" << juce::roundToInt(tune * 100.0);
+            // A level's setting that a control moves is left out here: the controller carries it instead,
+            // from the bottom of its range (-90 dB, hard left, 36 semitones down)
+            const bool globalTune = bound("GLOBAL_TUNING", instui::Target::inInstrument), groupTune = bound("GROUP_TUNING", instui::Target::inGroup);
+            const bool globalVol = bound("AMP_VOLUME", instui::Target::inInstrument), groupVol = bound("AMP_VOLUME", instui::Target::inGroup);
+            const bool globalPan = bound("PAN", instui::Target::inInstrument), groupPan = bound("PAN", instui::Target::inGroup);
+            double volumeShift = 0.0, panShift = 0.0, tuneShift = 0.0;
+            for (const auto* t : mine)
+            {
+                if (t->parameter.endsWith("_VOLUME")) volumeShift -= 90.0;
+                else if (t->parameter == "PAN") panShift -= 100.0;
+                else if (t->parameter.endsWith("_TUNING")) tuneShift -= 3600.0;
+            }
+            const double tune = (globalTune ? 0.0 : groups->getDoubleAttribute("globalTuning"))
+                                + (groupTune ? 0.0 : group->getDoubleAttribute("groupTuning")) + s->getDoubleAttribute("tuning");
+            if (tune != 0.0 || tuneShift != 0.0)
+                sfz << " tune=" << juce::roundToInt(tune * 100.0 + tuneShift);
             // Volume: one setting per level, multiplied (globalVolume and groupVolume name the same ones)
-            const double gain = gainOf(groups->getStringAttribute(groups->hasAttribute("globalVolume") ? "globalVolume" : "volume"))
-                                * gainOf(group->getStringAttribute(group->hasAttribute("groupVolume") ? "groupVolume" : "volume"))
+            const double gain = (globalVol ? 1.0 : gainOf(groups->getStringAttribute(groups->hasAttribute("globalVolume") ? "globalVolume" : "volume")))
+                                * (groupVol ? 1.0 : gainOf(group->getStringAttribute(group->hasAttribute("groupVolume") ? "groupVolume" : "volume")))
                                 * gainOf(s->getStringAttribute("volume"));
-            if (gain != 1.0)
-                sfz << " volume=" << num(juce::Decibels::gainToDecibels(gain, -144.0));
-            const double pan = juce::jlimit(-100.0, 100.0, attr("pan").getDoubleValue() + groups->getDoubleAttribute("globalPan")
-                                                                + group->getDoubleAttribute("groupPan"));
-            if (pan != 0.0)
-                sfz << " pan=" << num(pan);
+            if (gain != 1.0 || volumeShift != 0.0)
+                sfz << " volume=" << num(juce::Decibels::gainToDecibels(gain, -144.0) + volumeShift);
+            const double pan = juce::jlimit(-100.0, 100.0, attr("pan").getDoubleValue() + (globalPan ? 0.0 : groups->getDoubleAttribute("globalPan"))
+                                                                + (groupPan ? 0.0 : group->getDoubleAttribute("groupPan")));
+            if (pan != 0.0 || panShift != 0.0)
+                sfz << " pan=" << num(pan + panShift);
 
             if (attr("ampEnvEnabled").equalsIgnoreCase("false"))
                 sfz << " loop_mode=one_shot";
@@ -243,17 +300,39 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir)
                         sfz << " " << opcode << name.substring((int) strlen(prefix)) << "=" << s->getAttributeValue(i);
             }
             // Tags: the first one is the region's group; the first silencing tag stops it
-            const auto tags = juce::StringArray::fromTokens(attr("tags"), ",", "");
             const auto silencedBy = juce::StringArray::fromTokens(attr("silencedByTags"), ",", "");
             if (!tags.isEmpty() && tags[0].trim().isNotEmpty())
                 sfz << " group=" << tagNumber(tags[0].trim());
             if (!silencedBy.isEmpty() && silencedBy[0].trim().isNotEmpty())
                 sfz << " off_by=" << tagNumber(silencedBy[0].trim())
                     << " off_mode=" << (attr("silencingMode").equalsIgnoreCase("normal") ? "normal" : "fast");
+            sfz << filter;
+            // What the controls move; these come last, so they replace a setting written above
+            for (const auto* t : mine)
+            {
+                const auto cc = juce::String(t->cc);
+                const auto& p = t->parameter;
+                if (p.endsWith("_VOLUME")) sfz << " volume_oncc" << cc << "=114";
+                else if (p == "PAN") sfz << " pan_oncc" << cc << "=200";
+                else if (p.endsWith("_TUNING")) sfz << " pitch_oncc" << cc << "=7200";
+                else if (p == "ENV_SUSTAIN") sfz << " ampeg_sustain=0 ampeg_sustain_oncc" << cc << "=100";
+                else if (p == "AMP_VEL_TRACK") sfz << " amp_veltrack=0 amp_veltrack_oncc" << cc << "=100";
+                else if (p.startsWith("ENV_"))
+                {
+                    const auto stage = p.substring(4).toLowerCase();
+                    sfz << " ampeg_" << stage << "=0 ampeg_" << stage << "_oncc" << cc << "="
+                        << (stage == "decay" || stage == "release" ? "25" : "10");
+                }
+                else if (p.endsWith("ENABLED")) sfz << " locc" << cc << "=64 hicc" << cc << "=127";
+                else if (p == "FX_FILTER_FREQUENCY" && filterIndex >= 0 && t->effect == filterIndex)
+                    sfz << " cutoff=20 cutoff_oncc" << cc << "=12000";
+            }
             sfz << "\n";
             ++regions;
         }
     }
+    if (modelOut != nullptr)
+        *modelOut = std::move(model);
     return regions > 0 ? writeSfz(file, cacheDir, sfz) : juce::File();
 }
 

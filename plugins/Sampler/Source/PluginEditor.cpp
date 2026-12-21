@@ -29,6 +29,18 @@ const juce::Identifier kTabProperty { "tab" };
 
 // ---------------------------------------------------------------- Keyboard
 
+void Keyboard::drawWhiteNote(int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                             juce::Colour lineColour, juce::Colour textColour)
+{
+    juce::MidiKeyboardComponent::drawWhiteNote(note, g, area, isDown, isOver, lineColour, textColour);
+    for (const auto& c : colours)
+        if (note >= c.lo && note <= c.hi)
+        {
+            g.setColour(c.colour.withMultipliedAlpha(0.25f));
+            g.fillRect(area.withTrimmedRight(1.0f));
+        }
+}
+
 void Keyboard::drawBlackNote(int, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour fill)
 {
     g.setColour(fill);
@@ -345,7 +357,7 @@ juce::String LibraryPanel::getTooltipForRow(int row)
 
 SamplerEditor::SamplerEditor(SamplerProcessor& p)
     : AudioProcessorEditor(&p), proc(p), keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
-      libraryPanel([this](const juce::File& f) { open(f); }), tuningPanel(p),
+      libraryPanel([this](const juce::File& f) { open(f); }), tuningPanel(p), screenView(p),
       tabs(juce::StringArray(kTabNames, 3), juce::StringArray(kTabTips, 3))
 {
     setLookAndFeel(&lnf);
@@ -387,6 +399,7 @@ SamplerEditor::SamplerEditor(SamplerProcessor& p)
     for (juce::Component* c : { (juce::Component*) &starButton, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
         addAndMakeVisible(c);
     addChildComponent(libraryPanel);
+    addChildComponent(screenView);
     addChildComponent(tuningPanel);
 
     tabs.onChange = [this](int i) { showTab(i); };
@@ -435,6 +448,7 @@ void SamplerEditor::showTab(int index)
     if (index == 2)
         libraryPanel.refresh(proc.instrumentFile()); // another window may have changed the library
     libraryPanel.setVisible(index == 2);
+    screenView.setVisible(instrument && hasScreen);
     if (index == 1)
         tuningPanel.refresh(); // a saved .scl may have been added meanwhile
     tuningPanel.setVisible(index == 1);
@@ -515,6 +529,14 @@ void SamplerEditor::timerCallback()
                                         : juce::String();
     if (presetButton.getButtonText() != presetText)
         presetButton.setButtonText(presetText);
+    if (screenView.stale())
+    {
+        hasScreen = screenView.rebuild();
+        keyboard.colours = hasScreen ? proc.screen()->keyColours : std::vector<instui::KeyColour> {};
+        keyboard.repaint();
+        screenView.setVisible(tabs.current() == 0 && hasScreen);
+        repaint();
+    }
     if (proc.keyMap() != shownKeys)
     {
         shownKeys = proc.keyMap();
@@ -559,9 +581,9 @@ void SamplerEditor::paint(juce::Graphics& g)
     g.setColour(faceLine);
     g.drawHorizontalLine(tabs.getBottom(), (float) pad, (float) (getWidth() - pad));
 
-    if (tabs.current() == 0)
+    if (tabs.current() == 0 && !hasScreen)
     {
-        // Instrument: the instrument's own screen goes here; without one, a card with what was loaded
+        // Instrument: without the instrument's own screen, a card with what was loaded
         g.setColour(display);
         g.fillRoundedRectangle(instrumentCard.toFloat(), ix::corner);
         auto card = instrumentCard.reduced(24, 20);
@@ -571,6 +593,9 @@ void SamplerEditor::paint(juce::Graphics& g)
         g.setColour(dim);
         g.setFont(juce::FontOptions("Yu Gothic UI", 13.0f, juce::Font::plain));
         g.drawText(shownInfo, card.removeFromTop(22), juce::Justification::centredLeft, true);
+    }
+    if (tabs.current() == 0)
+    {
 
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
         g.setColour(dim);
@@ -612,6 +637,7 @@ void SamplerEditor::resized()
     auto right = content.removeFromRight(rightW);
     content.removeFromRight(knobGap);
     instrumentCard = content;
+    screenView.setBounds(instrumentCard);
     auto placeRow = [&](juce::Rectangle<int>& col, int first, int count) {
         auto row = col.removeFromTop(labelH + dial + textH);
         for (int i = 0; i < count; ++i)

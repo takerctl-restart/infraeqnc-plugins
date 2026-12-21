@@ -6,6 +6,7 @@
 #include "SoundFont.h"
 #include "KeyMap.h"
 #include "Tuning.h"
+#include "InstrumentUi.h"
 #include <array>
 #include <atomic>
 #include <mutex>
@@ -17,6 +18,8 @@ inline constexpr const char* velocity = "velocity";   // 0..1: how much the play
 inline constexpr const char* pan = "pan";             // -1 left .. 1 right
 inline constexpr const char* width = "width";         // 0..1: 0 = both sides the same
 inline constexpr const char* output = "output";       // dB
+// "inst1".."inst16": the instrument's own controls, in the order of its screen (0..1)
+inline juce::String slot(int index) { return "inst" + juce::String(index + 1); }
 } // namespace ParamId
 
 // Plays an instrument through sfizz. The instrument is a file the user picked; its path is kept in the
@@ -66,6 +69,13 @@ public:
     void setTuning(const tuning::Settings&);
     // A program change received from MIDI is loaded on the message thread; this does it now if one waits
     void applyPendingProgram();
+    // The instrument's own screen and controls (message thread); null if it has none
+    instui::Model* screen() const { return model.get(); }
+    int loadCount() const { return loads; }   // goes up with each instrument loaded (message thread)
+    // A control moved on the screen (message thread): through its host parameter if it has one
+    void setControl(int element, int axis, double value);
+    void beginControl(int element, int axis);
+    void endControl(int element, int axis);
     juce::File instrumentFile() const { return juce::File(state.state.getProperty(kFileProperty).toString()); }
     int numRegions() const { return regions.load(); }
 
@@ -98,6 +108,14 @@ private:
     std::atomic<double> a4Shift { 0.0 };   // cents
     std::array<double, 128> heldCents {};  // audio thread: the pitch each held key started with (cents above key 0), or -1
     keymap::Keys keys {};
+    std::unique_ptr<instui::Model> model;   // replaced under synthLock
+    int loads = 0;
+    std::vector<float> sent;                 // audio thread: each target's controller value as last given to sfizz
+    std::atomic<juce::uint32> dirtySlots { 0 };   // host parameters moved off the message thread
+    juce::String pendingControls;            // saved control values for the instrument being restored
+    void applySlot(int slot);
+    juce::RangedAudioParameter* slotParameter(int element, int axis) const;
+    void syncSlots();                        // the host parameters to the controls' values (message thread)
     double rate = 48000.0;
     int maxBlock = 512;
 

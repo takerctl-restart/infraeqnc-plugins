@@ -6,6 +6,7 @@
 #include "infraeqnc/ValueEntry.h"
 #include "Library.h"
 #include "TuningPanel.h"
+#include "InstrumentScreen.h"
 
 // JUCE's keyboard with plain black keys (its own draws them light grey on top)
 class Keyboard : public juce::MidiKeyboardComponent
@@ -14,6 +15,9 @@ public:
     using juce::MidiKeyboardComponent::MidiKeyboardComponent;
     void drawBlackNote(int note, juce::Graphics&, juce::Rectangle<float> area, bool isDown, bool isOver,
                        juce::Colour noteFillColour) override;
+    void drawWhiteNote(int note, juce::Graphics&, juce::Rectangle<float> area, bool isDown, bool isOver,
+                       juce::Colour lineColour, juce::Colour textColour) override;
+    std::vector<instui::KeyColour> colours;   // a DecentSampler screen's tints on the white keys
 };
 
 // The tabs under the instrument bar: their names as text, the chosen one underlined in amber.
@@ -122,6 +126,8 @@ private:
     juce::ArrowButton prevButton { "Previous", 0.5f, ix::colour::dim }, nextButton { "Next", 0.0f, ix::colour::dim };
     LibraryPanel libraryPanel;
     TuningPanel tuningPanel;
+    InstrumentScreen screenView;
+    bool hasScreen = false;
     TabBar tabs;
     std::vector<std::unique_ptr<Knob>> knobs;   // Voice: Voices, Transpose, Velocity; Output: Pan, Width, Output
     std::unique_ptr<juce::FileChooser> chooser;

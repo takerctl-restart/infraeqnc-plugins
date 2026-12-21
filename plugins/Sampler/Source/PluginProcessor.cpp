@@ -27,6 +27,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout SamplerProcessor::createLayo
         ParameterID { ParamId::output, 1 }, "Output", NormalisableRange<float>(-48.0f, 12.0f, 0.1f), 0.0f,
         AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction(
             [](float v, int) { return String(v, 1) + " dB"; })));
+    for (int i = 0; i < instui::numSlots; ++i)
+        layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::slot(i), 1 }, "Instrument " + String(i + 1),
+                                                         NormalisableRange<float>(0.0f, 1.0f), 0.0f));
     return layout;
 }
 
@@ -37,10 +40,84 @@ SamplerProcessor::SamplerProcessor()
     sounding.fill(-1);
     heldCents.fill(-1.0);
     state.addParameterListener(ParamId::voices, this);
+    for (int i = 0; i < instui::numSlots; ++i)
+        state.addParameterListener(ParamId::slot(i), this);
     synth.setNumVoices((int) value(ParamId::voices));
 }
 
-void SamplerProcessor::parameterChanged(const juce::String&, float) { triggerAsyncUpdate(); }
+void SamplerProcessor::parameterChanged(const juce::String& id, float)
+{
+    if (!id.startsWith("inst"))
+    {
+        triggerAsyncUpdate();
+        return;
+    }
+    // A control's host parameter: on the message thread it moves the control now, else with the next block
+    const int slot = id.substring(4).getIntValue() - 1;
+    if (!juce::isPositiveAndBelow(slot, instui::numSlots))
+        return;
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        applySlot(slot);
+    else
+        dirtySlots.fetch_or(1u << slot);
+}
+
+void SamplerProcessor::applySlot(int slot)
+{
+    if (model == nullptr)
+        return;
+    int axis = 0;
+    const int element = model->elementForSlot(slot, &axis);
+    if (element >= 0)
+        model->set(element, axis, model->fromSlot(element, axis, value(ParamId::slot(slot).toRawUTF8())));
+}
+
+juce::RangedAudioParameter* SamplerProcessor::slotParameter(int element, int axis) const
+{
+    if (model == nullptr || !juce::isPositiveAndBelow(element, (int) model->elements.size()))
+        return nullptr;
+    const auto& e = model->elements[(size_t) element];
+    const int slot = axis == 1 ? e.slotY : e.slot;
+    return slot >= 0 ? state.getParameter(ParamId::slot(slot)) : nullptr;
+}
+
+void SamplerProcessor::setControl(int element, int axis, double v)
+{
+    if (model == nullptr)
+        return;
+    if (auto* p = slotParameter(element, axis))
+    {
+        // The control takes the value first, so a parameter that rounds it does not move it back
+        model->set(element, axis, v);
+        p->setValueNotifyingHost(model->toSlot(element, axis));
+    }
+    else
+        model->set(element, axis, v);
+}
+
+void SamplerProcessor::beginControl(int element, int axis)
+{
+    if (auto* p = slotParameter(element, axis))
+        p->beginChangeGesture();
+}
+
+void SamplerProcessor::endControl(int element, int axis)
+{
+    if (auto* p = slotParameter(element, axis))
+        p->endChangeGesture();
+}
+
+void SamplerProcessor::syncSlots()
+{
+    for (int slot = 0; slot < instui::numSlots; ++slot)
+    {
+        int axis = 0;
+        const int element = model != nullptr ? model->elementForSlot(slot, &axis) : -1;
+        // A parameter no control uses keeps its value, as the host saved it
+        if (auto* p = state.getParameter(ParamId::slot(slot)); p != nullptr && element >= 0)
+            p->setValueNotifyingHost(model->toSlot(element, axis));
+    }
+}
 
 void SamplerProcessor::handleAsyncUpdate()
 {
@@ -113,6 +190,8 @@ void SamplerProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     panSm.setCurrentAndTargetValue(value(ParamId::pan));
     widthSm.setCurrentAndTargetValue(value(ParamId::width));
     gainSm.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(value(ParamId::output), -48.0f));
+    if (model != nullptr)
+        model->chain->prepare(sampleRate, maxBlock);
 }
 
 void SamplerProcessor::reset()
@@ -121,6 +200,8 @@ void SamplerProcessor::reset()
     synth.allSoundOff();
     sounding.fill(-1);
     heldCents.fill(-1.0);
+    if (model != nullptr)
+        model->chain->reset();
 }
 
 void SamplerProcessor::setTuning(const tuning::Settings& t)
@@ -165,18 +246,39 @@ bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int prog
             play = sf2::toSfz(file, bank, program, Library::cacheDir());
         }
     }
-    else if (formats::isDecentSampler(file))
-        play = formats::decentSampler(file, Library::cacheDir());
+    std::unique_ptr<instui::Model> screen;
+    if (formats::isDecentSampler(file))
+        play = formats::decentSampler(file, Library::cacheDir(), &screen);
     else if (formats::isAudio(file))
         play = formats::audioFiles(file, Library::cacheDir());
+    else if (play == file && play.existsAsFile())
+        screen = instui::fromSfz(keymap::controls(play));   // an SFZ written by its maker, not one written here
+    if (screen != nullptr)
+    {
+        screen->chain->prepare(rate, maxBlock);
+        // A project's saved values for this instrument's controls
+        const auto saved = juce::StringArray::fromTokens(pendingControls, " ", "");
+        if ((size_t) saved.size() == screen->elements.size() * 2)
+            for (int i = 0; i < (int) screen->elements.size(); ++i)
+                if (screen->elements[(size_t) i].interactive())
+                    for (int axis = 0; axis < 2; ++axis)
+                        screen->set(i, axis, saved[i * 2 + axis].getDoubleValue());
+    }
+    pendingControls.clear();
     bool ok = false;
+    auto old = std::move(model);
     {
         std::lock_guard<std::mutex> lock(synthLock);
         ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
         regions.store(ok ? synth.getNumRegions() : 0);
         sounding.fill(-1);
         heldCents.fill(-1.0);
+        model = ok ? std::move(screen) : nullptr;
+        sent.assign(model != nullptr ? model->targets.size() : 0, -1.0f);
     }
+    old.reset();
+    ++loads;
+    syncSlots();
     keys = ok ? keymap::scan(play) : keymap::Keys {};
     applyTuning(); // a new instrument starts from sfizz's own tuning
     // A file that is missing now keeps its path (and preset), so the project finds it again once the file is back
@@ -216,6 +318,19 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         freewheeling = isNonRealtime();
         freewheeling ? synth.enableFreeWheeling() : synth.disableFreeWheeling();
     }
+
+    // The instrument's controls: host parameters moved meanwhile
+    if (const auto dirty = dirtySlots.exchange(0); dirty != 0)
+        for (int slot = 0; slot < instui::numSlots; ++slot)
+            if ((dirty >> slot) & 1u)
+                applySlot(slot);
+    // What the controls move inside the sound reaches sfizz as controllers, before this block's notes
+    for (size_t t = 0; t < sent.size(); ++t)
+        if (const float v = model->ccValue((int) t); v != sent[t])
+        {
+            synth.hdcc(0, model->targets[t].cc, v);
+            sent[t] = v;
+        }
 
     const int transpose = (int) value(ParamId::transpose);
     const float sense = value(ParamId::velocity);
@@ -266,6 +381,8 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
             else if (msg.getControllerNumber() == 32 && bankSelect == 0)
                 bankSelect = msg.getControllerValue();
             synth.cc(at, msg.getControllerNumber(), msg.getControllerValue());
+            if (model != nullptr && model->listensTo(msg.getControllerNumber()))
+                model->midiController(msg.getControllerNumber(), msg.getControllerValue());
         }
         else if (msg.isProgramChange())
         {
@@ -292,6 +409,8 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         float* part[2] = { out[0] + pos, out[1] + pos };
         synth.renderBlock(part, (size_t) len, 1);
     }
+    if (model != nullptr)
+        model->chain->process(buffer, n);
     // Width narrows the two sides towards their middle; Pan then turns one side down (a balance)
     panSm.setTargetValue(value(ParamId::pan));
     widthSm.setTargetValue(value(ParamId::width));
@@ -305,15 +424,37 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     }
 }
 
+const juce::Identifier kControls { "Controls" }, kValues { "values" };
+
 void SamplerProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    if (auto xml = state.copyState().createXml())
+    auto copy = state.copyState();
+    {
+        // Every control's value (the host parameters hold only the first sixteen)
+        std::lock_guard<std::mutex> lock(synthLock);
+        if (model != nullptr)
+        {
+            juce::StringArray values;
+            for (int i = 0; i < (int) model->elements.size(); ++i)
+                for (int axis = 0; axis < 2; ++axis)
+                    values.add(juce::String(model->get(i, axis), 6));
+            juce::ValueTree controls(kControls);
+            controls.setProperty(kValues, values.joinIntoString(" "), nullptr);
+            copy.appendChild(controls, nullptr);
+        }
+    }
+    if (auto xml = copy.createXml())
         copyXmlToBinary(*xml, destData);
 }
 
 void SamplerProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     ix::restoreState(state, data, sizeInBytes);
+    if (auto controls = state.state.getChildWithName(kControls); controls.isValid())
+    {
+        pendingControls = controls[kValues].toString();
+        state.state.removeChild(controls, nullptr);
+    }
     setTuning(tuning::Settings::fromTree(state.state.getChildWithName("Tuning")));
     const auto file = instrumentFile();
     if (file != juce::File())

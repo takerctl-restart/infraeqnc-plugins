@@ -429,6 +429,113 @@ int main()
                   && dsText.contains("group=1000") && dsText.contains("off_by=1000"),
               juce::String::formatted("DecentSampler: %.1f Hz on key 69 with tuning +12, key 50 (disabled group) %.1e, %d regions",
                                       up, off, d->numRegions()));
+
+        // The instrument's own screen: knobs moving volume, pan and an effect, a button turning a group on,
+        // a MIDI controller moving a knob, the host parameters and the saved state
+        const auto uiPreset = root.getChildFile("ds").getChildFile("Screen.dspreset");
+        uiPreset.replaceWithText(R"(<?xml version="1.0"?>
+<DecentSampler>
+  <ui width="600" height="300" bgColor="FF202020">
+    <tab>
+      <label x="10" y="10" width="100" height="20" text="Test"/>
+      <labeled-knob x="10" y="40" width="80" height="90" label="Volume" minValue="0" maxValue="1" value="1">
+        <binding type="amp" level="instrument" position="0" parameter="AMP_VOLUME"/>
+      </labeled-knob>
+      <labeled-knob x="100" y="40" width="80" height="90" label="Pan" minValue="-100" maxValue="100" value="0">
+        <binding type="amp" level="instrument" position="0" parameter="PAN"/>
+      </labeled-knob>
+      <labeled-knob x="190" y="40" width="80" height="90" label="Tone" minValue="0" maxValue="1" value="1">
+        <binding type="effect" level="instrument" position="0" parameter="FX_FILTER_FREQUENCY"
+                 translationOutputMin="100" translationOutputMax="22000"/>
+      </labeled-knob>
+      <button x="280" y="40" width="80" height="30" value="0">
+        <state name="Low off"><binding type="amp" level="group" position="1" parameter="ENABLED" translation="fixed_value" translationValue="false"/></state>
+        <state name="Low on"><binding type="amp" level="group" position="1" parameter="ENABLED" translation="fixed_value" translationValue="true"/></state>
+      </button>
+    </tab>
+    <keyboard><color loNote="60" hiNote="72" color="FF00FF00"/></keyboard>
+  </ui>
+  <groups>
+    <group>
+      <sample path="Samples/a.wav" rootNote="69" loNote="60" hiNote="72" loopEnabled="true" loopStart="0" loopEnd="4799"/>
+    </group>
+    <group enabled="false">
+      <sample path="Samples/a.wav" rootNote="45" loNote="40" hiNote="50" loopEnabled="true" loopStart="0" loopEnd="4799"/>
+    </group>
+  </groups>
+  <effects><effect type="lowpass" frequency="22000"/></effects>
+  <midi><cc number="1"><binding type="control" level="ui" position="1" parameter="VALUE" translationOutputMin="0" translationOutputMax="1"/></cc></midi>
+</DecentSampler>)");
+        auto u = make();
+        auto level = [&](int key, int ch = 0) {
+            u->reset();
+            const auto b = play(*u, { juce::MidiMessage::noteOn(1, key, (juce::uint8) 127) });
+            return b.getMagnitude(ch, 24000, 24000);
+        };
+        const bool uiLoaded = u->loadInstrument(uiPreset);
+        auto* screen = u->screen();
+        const bool shape = screen != nullptr && screen->elements.size() == 5 && screen->width == 600
+                           && screen->elements[1].slot == 0 && screen->elements[4].slot == 3 && screen->keyColours.size() == 1;
+        const float full = level(69);
+        u->setControl(1, 0, 0.5);
+        const float half = level(69);
+        u->setControl(1, 0, 1.0);
+        u->setControl(2, 0, -100.0);
+        const float left = level(69, 0), right = level(69, 1);
+        u->setControl(2, 0, 0.0);
+        u->setControl(3, 0, 0.0);   // the lowpass down to 100 Hz
+        const float dull = level(69);
+        u->setControl(3, 0, 1.0);
+        const float lowOff = level(45);
+        u->setControl(4, 0, 1.0);
+        const float lowOn = level(45);
+        check(uiLoaded && shape && full > 0.1f && std::abs(half / full - 0.5f) < 0.03f && right < full * 0.01f && left > full * 0.5f
+                  && dull < full * 0.05f && lowOff < 1e-6f && lowOn > 0.1f,
+              juce::String::formatted("Screen: volume knob at 0.5 gives %.3f of full, pan hard left %.3f / %.4f, "
+                                      "lowpass at 100 Hz %.4f, the low group %.1e off and %.3f on",
+                                      half / full, left / full, right / full, dull / full, lowOff, lowOn));
+
+        // A MIDI controller moves the volume knob; the host's parameter for it follows the knob and moves it
+        juce::MidiBuffer cc;
+        juce::AudioBuffer<float> buf(2, 512);
+        cc.addEvent(juce::MidiMessage::controllerEvent(1, 1, 0), 0);
+        u->processBlock(buf, cc);
+        const double byMidi = screen->get(1);
+        set(*u, ParamId::slot(0).toRawUTF8(), 0.25f);
+        const double byHost = screen->get(1);
+        u->setControl(1, 0, 0.75);
+        const float slot = u->state.getRawParameterValue(ParamId::slot(0))->load();
+        // Saved and opened again: the values come back
+        juce::MemoryBlock saved;
+        u->getStateInformation(saved);
+        auto v = make();
+        v->setStateInformation(saved.getData(), (int) saved.getSize());
+        const bool restored = v->screen() != nullptr && std::abs(v->screen()->get(1) - 0.75) < 1e-6
+                              && std::abs(v->screen()->get(4) - 1.0) < 1e-6;
+        check(byMidi == 0.0 && std::abs(byHost - 0.25) < 1e-6 && std::abs(slot - 0.75f) < 1e-6f && restored,
+              juce::String::formatted("Screen controls: MIDI CC1 sets the knob to %.2f, the host parameter to %.2f, "
+                                      "the knob moves the parameter to %.2f; restored ", byMidi, byHost, slot)
+                  + (restored ? "yes" : "no"));
+
+        // An SFZ's own controller: its name, first value and what it moves
+        const auto own = root.getChildFile("ds").getChildFile("Own.sfz");
+        own.replaceWithText("<control> label_cc20=Body Level set_cc20=64\n"
+                            "<region> sample=Samples/a.wav pitch_keycenter=69 loop_mode=loop_continuous volume=-40 volume_oncc20=40\n");
+        auto o = make();
+        o->loadInstrument(own);
+        auto* sfzScreen = o->screen();
+        auto ownLevel = [&] {
+            o->reset();
+            return play(*o, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 127) }).getMagnitude(0, 24000, 24000);
+        };
+        const float at64 = ownLevel();
+        o->setControl(0, 0, 1.0);
+        const float atFull = ownLevel();
+        check(sfzScreen != nullptr && sfzScreen->generic && sfzScreen->elements.size() == 1
+                  && sfzScreen->elements[0].xml.getStringAttribute("label") == "Body Level"
+                  && std::abs(at64 / atFull - std::pow(10.0f, (40.0f * 64.0f / 127.0f - 40.0f) / 20.0f)) < 0.01f,
+              "SFZ controller: \"" + (sfzScreen != nullptr ? sfzScreen->elements[0].xml.getStringAttribute("label") : juce::String())
+                  + juce::String::formatted("\", set_cc20=64 plays at %.3f of full (0.102)", at64 / atFull));
         root.deleteRecursively();
     }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
