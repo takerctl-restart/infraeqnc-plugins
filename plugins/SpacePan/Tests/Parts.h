@@ -29,7 +29,7 @@ struct PartMapAccess
         auto in = [&] (juce::Rectangle<float> r) { return r + o; };
         comp (rv, "room", u8"部屋の図（背景の目盛りは Line・Free で四角、Circle で同心円）", "SpacePanEditor::roomView (RoomView)", true);
         const auto f = rv.frame();
-        const auto room = space::Room::fromSize (rv.roomSize->convertFrom0to1 (rv.roomSize->getValue()));
+        const auto room = rv.room();
         const auto corner = rv.cornerOnScreen (f);
         const auto roomRect = juce::Rectangle<float>::leftTopRightBottom (f.toScreen (-room.listenerX, 0).x, corner.y,
                                                                           corner.x, f.toScreen (0, -room.listenerY).y);
@@ -46,11 +46,18 @@ struct PartMapAccess
         drawn ("room:listener", in (juce::Rectangle<float> (18.0f, 24.0f).withCentre (f.head.translated (0.0f, -3.0f))),
                u8"耳（聴く人、上が正面）", "RoomView::paint, Frame::head");
 
+        if (rv.pathInRoom())
+        {
+            const auto off = rv.pathOffset();
+            drawn ("room:centre", in (juce::Rectangle<float> (16.0f, 16.0f).withCentre (f.toScreen (off.x, off.y))),
+                   u8"道筋の中心（＋の印、In Room のとき）", "RoomView::paint, pathOffset");
+        }
         const auto md = rv.mode();
         const auto a = rv.pointA(), b = rv.pointB();
         auto xy = [] (space::PathPoint p) { const double r = p.azimuthDeg * juce::MathConstants<double>::pi / 180.0;
                                             return juce::Point<double> (p.distance * std::sin (r), p.distance * std::cos (r)); };
-        auto screen = [&] (space::PathPoint p) { const auto m = xy (p); return f.toScreen (m.x, m.y); };
+        const auto off = rv.pathOffset();
+        auto screen = [&] (space::PathPoint p) { const auto m = xy (p) + off; return f.toScreen (m.x, m.y); };
         if (md != space::PathMode::Free)
         {
             juce::Rectangle<float> pathBox;
@@ -66,8 +73,8 @@ struct PartMapAccess
             drawn ("room:A", in (juce::Rectangle<float> (18.0f, 18.0f).withCentre (screen (a))), u8"A の点（道筋の始まり）", "RoomView::Grab::A (azimuth, distance)");
             drawn ("room:B", in (juce::Rectangle<float> (18.0f, 18.0f).withCentre (screen (b))), u8"B の点（道筋の終わり）", "RoomView::Grab::B (bAzimuth, bDistance)");
         }
-        const auto at = space::pointOnPath (md, a, b, rv.position->convertFrom0to1 (rv.position->getValue()));
-        const auto main = screen (at);
+        const auto at = space::seenFromEar (space::pointOnPath (md, a, b, rv.position->convertFrom0to1 (rv.position->getValue())), off.x, off.y);
+        const auto main = [&] { const auto m = xy (at); return f.toScreen (m.x, m.y); }();
         drawn ("room:source", in (juce::Rectangle<float> (20.0f, 20.0f).withCentre (main)), u8"音源（橙色の丸、ステレオでは L と R の二つ）",
                "RoomView::Grab::Source (position, or azimuth and distance in Free)");
         const bool leftSide = main.x < f.head.x;
@@ -85,6 +92,8 @@ struct PartMapAccess
         const char* pathNames[3] = { u8"Circle のボタン（耳を中心に回る）", u8"Free のボタン（好きな位置に置く）", u8"Line のボタン（まっすぐ進む）" };
         for (int i = 0; i < 3; ++i)
             comp (ed.pathButtons[i], pathKeys[i], pathNames[i], "SpacePanEditor::pathButtons[" + juce::String (i) + "]");
+        comp (ed.earButtons[0], "ear:withEar", u8"With Ear のボタン（音源も耳と一緒に動く）", "SpacePanEditor::earButtons[0]");
+        comp (ed.earButtons[1], "ear:inRoom", u8"In Room のボタン（音源は部屋に止まる）", "SpacePanEditor::earButtons[1]");
         comp (ed.snapButton, "snap", u8"Snap のスイッチ（目盛りにそろえる）", "SpacePanEditor::snapButton");
 
         // ---- the knobs at the right

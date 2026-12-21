@@ -24,6 +24,9 @@ inline constexpr const char* late = "late";
 inline constexpr const char* mix = "mix";
 inline constexpr const char* doppler = "doppler";
 inline constexpr const char* dopplerAmount = "dopplerAmount";
+inline constexpr const char* earX = "earX";       // where the ear sits: share of the room's width, from the left wall
+inline constexpr const char* earY = "earY";       // ... and of its length, from the back wall
+inline constexpr const char* earMode = "earMode"; // 0 With Ear: the path moves with the ear; 1 In Room: it stays put
 } // namespace ParamId
 
 class SpacePanProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
@@ -61,7 +64,8 @@ public:
     static constexpr float kItdBandFullHz = 4000.0f;
     static bool isItdFull(float hz) { return hz >= kItdBandFullHz - 0.5f; }
 
-    // Where the source stands now, from the path parameters
+    // Where the source stands now, from the path parameters: the ear's own view, or about the room's
+    // reference point while the path is kept in the room (see space::Params::pathInRoom)
     space::PathPoint sourcePoint() const;
 
     juce::AudioProcessorValueTreeState state;

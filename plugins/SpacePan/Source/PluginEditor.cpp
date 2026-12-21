@@ -29,6 +29,10 @@ const std::vector<KnobSpec> kSections[kNumSections] = {
 
 const char* kRoomTip = u8"耳と音源の位置関係のイメージです";
 const char* kCornerTip = u8"部屋の大きさを変えます";
+const char* kEarTip = u8"部屋の中の、聴く人の位置です";
+const char* kEarModeNames[2] = { "With Ear", "In Room" };
+const char* kEarModeTips[2] = { u8"音源も耳と一緒に動きます。変わるのは部屋の響きだけです",
+                                u8"音源は部屋に止まり、耳だけが動きます" };
 const char* kPathNames[3] = { "Free", "Circle", "Line" };
 const char* kPathTips[3] = { u8"音源を好きな位置に置きます",
                              u8"耳を中心に、A から B まで回り込みます",
@@ -64,7 +68,8 @@ RoomView::RoomView(SpacePanProcessor& p)
     : proc(p),
       aAz(p.state.getParameter(ParamId::azimuth)), aDist(p.state.getParameter(ParamId::distance)),
       bAz(p.state.getParameter(ParamId::bAzimuth)), bDist(p.state.getParameter(ParamId::bDistance)),
-      position(p.state.getParameter(ParamId::position)), roomSize(p.state.getParameter(ParamId::roomSize))
+      position(p.state.getParameter(ParamId::position)), roomSize(p.state.getParameter(ParamId::roomSize)),
+      earX(p.state.getParameter(ParamId::earX)), earY(p.state.getParameter(ParamId::earY)), earMode(p.state.getParameter(ParamId::earMode))
 {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
     startTimerHz(30);
@@ -78,28 +83,58 @@ space::PathPoint RoomView::pointA() const { return { aAz->convertFrom0to1(aAz->g
 space::PathPoint RoomView::pointB() const { return { bAz->convertFrom0to1(bAz->getValue()), bDist->convertFrom0to1(bDist->getValue()) }; }
 bool RoomView::snapOn() const { return (bool) proc.state.state.getProperty(kSnapProperty, true); }
 
-// The corner has its own tip; the rest of the room shares one
+space::Room RoomView::room() const
+{
+    return space::Room::fromSize(roomSize->convertFrom0to1(roomSize->getValue()), earX->convertFrom0to1(earX->getValue()),
+                                 earY->convertFrom0to1(earY->getValue()));
+}
+bool RoomView::pathInRoom() const { return earMode->getValue() > 0.5f; }
+juce::Point<double> RoomView::pathOffset() const
+{
+    if (!pathInRoom())
+        return {};
+    const auto r = room();
+    return { r.refX - r.listenerX, r.refY - r.listenerY };
+}
+juce::Point<double> RoomView::toXYPoint(space::PathPoint p) { return toXY(p); }
+space::PathPoint RoomView::fromEar(juce::Point<double> m) const { return fromXY(m - pathOffset()); }
+
+// The corner and the ear have their own tips; the rest of the room shares one
 juce::String RoomView::getTooltip()
 {
     const auto f = frame();
-    return U(getMouseXYRelative().toFloat().getDistanceFrom(cornerOnScreen(f)) < 9.0f ? kCornerTip : kRoomTip);
+    const auto at = getMouseXYRelative().toFloat();
+    if (at.getDistanceFrom(cornerOnScreen(f)) < 9.0f)
+        return U(kCornerTip);
+    return U(at.getDistanceFrom(f.head) < 10.0f ? kEarTip : kRoomTip);
 }
 
-RoomView::Frame RoomView::frame() const { return grab != Grab::None ? frozen : fitFrame(); }
+RoomView::Frame RoomView::frame() const
+{
+    if (grab == Grab::None)
+        return fitFrame();
+    auto f = frozen;
+    if (grab == Grab::Ear) // the room holds still and the ear follows the pointer
+    {
+        const auto r = room();
+        f.head += juce::Point<float>((float) (r.listenerX - downEar.x) * f.scale, -(float) (r.listenerY - downEar.y) * f.scale);
+    }
+    return f;
+}
 
 // Fits the room and both points, so a point outside the room stays in view
 RoomView::Frame RoomView::fitFrame() const
 {
-    const auto room = space::Room::fromSize(roomSize->convertFrom0to1(roomSize->getValue()));
+    const auto room = this->room();
     juce::Rectangle<double> box(-room.listenerX, -room.listenerY, room.width, room.length);
     const auto md = mode();
     for (int i = 0; i <= 16; ++i)
     {
-        const auto pt = toXY(space::pointOnPath(md, pointA(), pointB(), i / 16.0));
+        const auto pt = toEar(space::pointOnPath(md, pointA(), pointB(), i / 16.0));
         box = box.getUnion(juce::Rectangle<double>(pt.x, pt.y, 0.0, 0.0));
     }
     if (md != space::PathMode::Free)
-        box = box.getUnion(juce::Rectangle<double>(toXY(pointB()).x, toXY(pointB()).y, 0.0, 0.0));
+        box = box.getUnion(juce::Rectangle<double>(toEar(pointB()).x, toEar(pointB()).y, 0.0, 0.0));
     box = box.expanded(0.6);
 
     auto area = getLocalBounds().toFloat().reduced(16.0f);
@@ -141,7 +176,7 @@ double RoomView::nearestPosition(juce::Point<double> m) const
     for (int i = 0; i <= 400; ++i)
     {
         const double t = i / 400.0;
-        const double d = toXY(space::pointOnPath(md, a, b, t)).getDistanceFrom(m);
+        const double d = toEar(space::pointOnPath(md, a, b, t)).getDistanceFrom(m);
         if (d < bestD)
             bestD = d, best = t;
     }
@@ -150,7 +185,7 @@ double RoomView::nearestPosition(juce::Point<double> m) const
 
 juce::Point<float> RoomView::cornerOnScreen(const Frame& f) const
 {
-    const auto room = space::Room::fromSize(roomSize->convertFrom0to1(roomSize->getValue()));
+    const auto room = this->room();
     return f.toScreen(room.width - room.listenerX, room.length - room.listenerY);
 }
 
@@ -161,17 +196,20 @@ RoomView::Grab RoomView::hitTest(juce::Point<float> p, const Frame& f) const
         return Grab::Corner;
     if (md != space::PathMode::Free)
     {
-        if (p.getDistanceFrom(f.toScreen(toXY(pointA()).x, toXY(pointA()).y)) < 9.0f)
+        if (p.getDistanceFrom(f.toScreen(toEar(pointA()).x, toEar(pointA()).y)) < 9.0f)
             return Grab::A;
-        if (p.getDistanceFrom(f.toScreen(toXY(pointB()).x, toXY(pointB()).y)) < 9.0f)
+        if (p.getDistanceFrom(f.toScreen(toEar(pointB()).x, toEar(pointB()).y)) < 9.0f)
             return Grab::B;
     }
-    const auto src = toXY(space::pointOnPath(md, pointA(), pointB(), position->convertFrom0to1(position->getValue())));
+    const auto off = pathOffset();
+    const auto src = toXY(space::seenFromEar(space::pointOnPath(md, pointA(), pointB(), position->convertFrom0to1(position->getValue())), off.x, off.y));
     if (p.getDistanceFrom(f.toScreen(src.x, src.y)) < 11.0f)
         return Grab::Source;
+    if (p.getDistanceFrom(f.head) < 10.0f)
+        return Grab::Ear;
     if (md != space::PathMode::Free)
     {
-        const auto on = toXY(space::pointOnPath(md, pointA(), pointB(), nearestPosition(f.toMetres(p))));
+        const auto on = toEar(space::pointOnPath(md, pointA(), pointB(), nearestPosition(f.toMetres(p))));
         if (p.getDistanceFrom(f.toScreen(on.x, on.y)) < 6.0f)
             return md == space::PathMode::Circle ? Grab::Arc : Grab::Line;
     }
@@ -189,6 +227,7 @@ std::vector<juce::RangedAudioParameter*> RoomView::paramsFor(Grab g) const
         case Grab::Arc: return { aDist, bDist };
         case Grab::Line: return { aAz, aDist, bAz, bDist };
         case Grab::Corner: return { roomSize };
+        case Grab::Ear: return { earX, earY };
         case Grab::None: break;
     }
     return {};
@@ -204,8 +243,10 @@ void RoomView::paint(juce::Graphics& g)
 {
     using namespace ix::colour;
     auto value = [this](const char* id) { return (double) proc.state.getRawParameterValue(id)->load(); };
-    const auto room = space::Room::fromSize(value(ParamId::roomSize));
+    const auto room = this->room();
     const auto f = frame();
+    const auto off = pathOffset();
+    const auto centre = f.toScreen(off.x, off.y); // what the path is drawn around: the ear, or the room's reference point
     const auto md = mode();
     const auto bounds = getLocalBounds().toFloat();
 
@@ -224,21 +265,22 @@ void RoomView::paint(juce::Graphics& g)
         {
             juce::Path arc;
             const float rr = (float) r * f.scale;
-            arc.addCentredArc(f.head.x, f.head.y, rr, rr, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+            arc.addCentredArc(centre.x, centre.y, rr, rr, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
             g.strokePath(arc, juce::PathStrokeType(1.0f));
         }
         for (int deg = -90; deg <= 90; deg += 15)
         {
             const double a = deg * kDegToRad;
-            g.drawLine(juce::Line<float>(f.head, f.head + juce::Point<float>((float) std::sin(a), (float) -std::cos(a)) * far), 1.0f);
+            g.drawLine(juce::Line<float>(centre, centre + juce::Point<float>((float) std::sin(a), (float) -std::cos(a)) * far), 1.0f);
         }
     }
     else
     {
         const auto lo = f.toMetres(bounds.getBottomLeft()), hi = f.toMetres(bounds.getTopRight());
-        for (double x = step * std::floor(lo.x / step); x <= hi.x; x += step)
+        // Lines through the point the path is drawn around, so Snap lands on them
+        for (double x = off.x + step * std::floor((lo.x - off.x) / step); x <= hi.x; x += step)
             g.drawVerticalLine(juce::roundToInt(f.toScreen(x, 0).x), 0.0f, bounds.getBottom());
-        for (double y = step * std::floor(lo.y / step); y <= hi.y; y += step)
+        for (double y = off.y + step * std::floor((lo.y - off.y) / step); y <= hi.y; y += step)
             g.drawHorizontalLine(juce::roundToInt(f.toScreen(0, y).y), 0.0f, bounds.getRight());
     }
     // Behind the listener: the source cannot go there
@@ -261,8 +303,16 @@ void RoomView::paint(juce::Graphics& g)
                juce::Rectangle<float>(140.0f, 14.0f).withBottomY(corner.getY() - 3.0f).withRightX(corner.getRight()),
                juce::Justification::centredRight);
 
+    // The point a path kept in the room is drawn around
+    if (pathInRoom())
+    {
+        g.setColour(dim);
+        g.drawLine(centre.x - 6.0f, centre.y, centre.x + 6.0f, centre.y, 1.5f);
+        g.drawLine(centre.x, centre.y - 6.0f, centre.x, centre.y + 6.0f, 1.5f);
+    }
+
     // Listener, facing up
-    g.setColour(text);
+    g.setColour(grab == Grab::Ear ? lampOn : text);
     g.fillEllipse(juce::Rectangle<float>(14.0f, 14.0f).withCentre(f.head));
     juce::Path nose;
     nose.addTriangle(f.head.x - 3.5f, f.head.y - 7.5f, f.head.x, f.head.y - 13.0f, f.head.x + 3.5f, f.head.y - 7.5f);
@@ -277,7 +327,7 @@ void RoomView::paint(juce::Graphics& g)
         juce::Path path;
         for (int i = 0; i <= 96; ++i)
         {
-            const auto m = toXY(space::pointOnPath(md, a, b, i / 96.0));
+            const auto m = toEar(space::pointOnPath(md, a, b, i / 96.0));
             const auto s = f.toScreen(m.x, m.y);
             i == 0 ? path.startNewSubPath(s) : path.lineTo(s);
         }
@@ -286,7 +336,7 @@ void RoomView::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         for (int i = 0; i < 2; ++i)
         {
-            const auto m = toXY(i == 0 ? a : b);
+            const auto m = toEar(i == 0 ? a : b);
             const auto r = juce::Rectangle<float>(14.0f, 14.0f).withCentre(f.toScreen(m.x, m.y));
             g.setColour(display);
             g.fillRect(r);
@@ -297,7 +347,8 @@ void RoomView::paint(juce::Graphics& g)
     }
 
     // The source: one dot, or two (L and R) for a stereo input spread by Width
-    const auto at = space::pointOnPath(md, a, b, pos);
+    // Where the ear hears it (a point behind the ear lands on its side)
+    const auto at = space::seenFromEar(space::pointOnPath(md, a, b, pos), off.x, off.y);
     const double spread = value(ParamId::width) * space::kMaxSpreadDeg * proc.stereoness();
     const bool twoSources = spread > 0.5;
     juce::Point<float> main;
@@ -339,16 +390,17 @@ void RoomView::dragTo(juce::Point<float> screen)
     {
         case Grab::Source:
             if (mode() == space::PathMode::Free)
-                setPoint(aAz, aDist, snapped(fromXY(m), f));
+                setPoint(aAz, aDist, snapped(fromEar(m), f));
             else
                 position->setValueNotifyingHost(position->convertTo0to1((float) nearestPosition(m)));
             break;
-        case Grab::A: setPoint(aAz, aDist, snapped(fromXY(m), f)); break;
-        case Grab::B: setPoint(bAz, bDist, snapped(fromXY(m), f)); break;
+        case Grab::A: setPoint(aAz, aDist, snapped(fromEar(m), f)); break;
+        case Grab::B: setPoint(bAz, bDist, snapped(fromEar(m), f)); break;
         case Grab::Arc:
         {
             // Both distances scale together, so the arc keeps its shape
-            double ratio = std::max(m.getDistanceFromOrigin(), 0.05) / std::max(downAt.getDistanceFromOrigin(), 0.05);
+            const auto off = pathOffset(); // the arc is about the point the path is drawn around
+            double ratio = std::max((m - off).getDistanceFromOrigin(), 0.05) / std::max((downAt - off).getDistanceFromOrigin(), 0.05);
             if (snapOn())
             {
                 const double step = gridStep(f);
@@ -382,6 +434,20 @@ void RoomView::dragTo(juce::Point<float> screen)
             roomSize->setValueNotifyingHost(roomSize->convertTo0to1((float) size));
             break;
         }
+        case Grab::Ear:
+        {
+            // In the room's metres; Snap puts the ear on the lines through the reference point
+            const auto r = room();
+            auto at = downEar + (m - downAt);
+            if (snapOn())
+            {
+                const double step = gridStep(f);
+                at = { r.refX + step * std::round((at.x - r.refX) / step), r.refY + step * std::round((at.y - r.refY) / step) };
+            }
+            earX->setValueNotifyingHost(earX->convertTo0to1((float) (at.x / r.width)));
+            earY->setValueNotifyingHost(earY->convertTo0to1((float) (at.y / r.length)));
+            break;
+        }
         case Grab::None: break;
     }
 }
@@ -402,6 +468,7 @@ void RoomView::mouseDown(const juce::MouseEvent& e)
     downA = pointA();
     downB = pointB();
     downRoom = roomSize->convertFrom0to1(roomSize->getValue());
+    downEar = { room().listenerX, room().listenerY };
     downCornerDist = std::max(0.1, f.toMetres(cornerOnScreen(f)).getDistanceFromOrigin());
     for (auto* p : paramsFor(grab))
         p->beginChangeGesture();
@@ -480,6 +547,22 @@ SpacePanEditor::SpacePanEditor(SpacePanProcessor& p) : AudioProcessorEditor(&p),
                                                           [this](float v) { pathChanged(juce::roundToInt(v)); });
     pathAtt->sendInitialUpdate();
 
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& b = earButtons[i];
+        b.setButtonText(kEarModeNames[i]);
+        b.setTooltip(U(kEarModeTips[i]));
+        b.setRadioGroupId(2);
+        b.onClick = [this, i] { if (earAtt != nullptr) earAtt->setValueAsCompleteGesture((float) i); };
+        addAndMakeVisible(b);
+    }
+    earAtt = std::make_unique<juce::ParameterAttachment>(*proc.state.getParameter(ParamId::earMode), [this](float v) {
+        for (int i = 0; i < 2; ++i)
+            earButtons[i].setToggleState(juce::roundToInt(v) == i, juce::dontSendNotification);
+        roomView.repaint();
+    });
+    earAtt->sendInitialUpdate();
+
     snapButton.setTooltip(U(u8"点を背景の目盛りにそろえます"));
     snapButton.setToggleState((bool) proc.state.state.getProperty(kSnapProperty, true), juce::dontSendNotification); // on until turned off
     snapButton.onClick = [this] { proc.state.state.setProperty(kSnapProperty, snapButton.getToggleState(), nullptr); };
@@ -540,6 +623,9 @@ void SpacePanEditor::resized()
     for (auto& b : pathButtons)
         b.setBounds(under.removeFromLeft(96));
     snapButton.setBounds(under.removeFromRight(80));
+    under.removeFromRight(4);
+    earButtons[1].setBounds(under.removeFromRight(92));  // the switch for the ear's path sits just left of Snap
+    earButtons[0].setBounds(under.removeFromRight(92));
 
     area.removeFromLeft(gap);
     rightX = area.getX();

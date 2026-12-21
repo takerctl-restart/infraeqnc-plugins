@@ -1000,6 +1000,68 @@ void testOutsideRoom()
 
 } // namespace
 
+// The ear's place in the room. With Ear: the source keeps its place about the ear, so the direct sound stays
+// and only the room answers differently. In Room: the source stays put and the ear moves away from it; a
+// source that falls behind the ear lands on its side. Moving the ear does not click.
+void testEar()
+{
+    const double fs = 48000;
+    auto withEar = [](double earX) { Params p = dryOnly(30, 0.6); p.distance = 2.0; p.listenerX = earX; return p; };
+    {
+        const Stereo a = impulse(withEar(0.5), fs, 1024), b = impulse(withEar(0.3), fs, 1024);
+        double diff = 0;
+        for (size_t i = 0; i < a.l.size(); ++i)
+            diff = std::max({ diff, (double) std::abs(a.l[i] - b.l[i]), (double) std::abs(a.r[i] - b.r[i]) });
+        Params wa = withEar(0.5), wb = withEar(0.3);
+        wa.mix = wb.mix = 1.0;
+        wa.lateDb = wb.lateDb = -200.0;
+        const Stereo ea = impulse(wa, fs, 48000), eb = impulse(wb, fs, 48000);
+        double roomDiff = 0, roomAll = 0;
+        for (size_t i = 0; i < ea.l.size(); ++i)
+        {
+            roomDiff += std::pow(ea.l[i] - eb.l[i], 2) + std::pow(ea.r[i] - eb.r[i], 2);
+            roomAll += std::pow(ea.l[i], 2) + std::pow(ea.r[i], 2);
+        }
+        check(diff < 1e-6 && roomDiff > 0.05 * roomAll, "With Ear: the direct sound stays, the room changes",
+              fmt("direct difference %.2g, reflections differ by %.0f %% of their energy", diff, 100.0 * roomDiff / roomAll));
+    }
+    {
+        // A source 3 m ahead of the reference point; the ear 2 m to the right of it hears it 33.7 deg to the left
+        Params inRoom = dryOnly(0, 0.6);
+        inRoom.distance = 3.0;
+        inRoom.pathInRoom = true;
+        inRoom.listenerX = 0.5 + 2.0 / 10.0;
+        Params same = dryOnly(-std::atan2(2.0, 3.0) * 180.0 / kPi, 0.6);
+        same.distance = std::hypot(2.0, 3.0);
+        const Stereo a = impulse(inRoom, fs, 1024), b = impulse(same, fs, 1024);
+        double diff = 0;
+        for (size_t i = 0; i < a.l.size(); ++i)
+            diff = std::max({ diff, (double) std::abs(a.l[i] - b.l[i]), (double) std::abs(a.r[i] - b.r[i]) });
+        const auto behind = seenFromEar({ 20.0, 1.0 }, 0.0, -3.0);
+        check(diff < 1e-5 && std::abs(behind.azimuthDeg - 90.0) < 1e-9,
+              "In Room: the source stays put; behind the ear it lands on the side",
+              fmt("difference from a source at -33.7 deg, 3.61 m: %.2g; a source passed by the ear: %.1f deg", diff, behind.azimuthDeg));
+    }
+    {
+        // Sweep the ear across 4 m while a tone plays through the whole room, then jump it back
+        const size_t n = 3 * 48000;
+        auto at = [](double t) {
+            Params p;
+            p.distance = 3.0;
+            p.pathInRoom = true;
+            p.listenerX = 0.3 + 0.4 * std::clamp((t - 1.0) / 1.0, 0.0, 1.0);
+            if (t >= 2.2) p.listenerX = 0.3;   // and a jump back
+            return p;
+        };
+        const Stereo y = sineThrough(440, 3.0, at);
+        const double steady = maxCurvature(y, n / 6, n / 3 - 1000);
+        const double moving = maxCurvature(y, n / 3, 2 * n / 3);
+        const double jump = maxCurvature(y, (size_t) (2.2 * 48000) - 1000, (size_t) (2.2 * 48000) + 8000);
+        check(moving < 4 * steady && jump < 4 * steady, "moving the ear has no click",
+              fmt("curvature while moving %.2fx, on a jump of 4 m %.2fx steady state (limit 4)", moving / steady, jump / steady));
+    }
+}
+
 int main(int argc, char** argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -1022,6 +1084,7 @@ int main(int argc, char** argv)
         { "Doppler", testDoppler },
         { "Path", testPath },
         { "OutsideRoom", testOutsideRoom },
+        { "Ear", testEar },
     };
     const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
     for (const auto& [name, fn] : tests)

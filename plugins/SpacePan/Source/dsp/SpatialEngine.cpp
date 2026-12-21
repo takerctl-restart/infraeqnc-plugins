@@ -65,7 +65,7 @@ void fillHeadTap(TapTarget& tap, double lateralDeg, double depth, double sampleR
 
 } // namespace
 
-Room Room::fromSize(double size)
+Room Room::fromSize(double size, double earX, double earY)
 {
     Room r;
     r.width = size;
@@ -73,8 +73,10 @@ Room Room::fromSize(double size)
     r.height = std::clamp(size * 0.35, 2.5, 12.0);
     // Centred left to right, so the room answers a source on the left as it does one on the right
     // (the side walls' echoes reach the two ears, not one); nearer the back wall than the front.
-    r.listenerX = r.width * 0.5;
-    r.listenerY = r.length * 0.4;
+    r.refX = r.width * kDefaultEarX;
+    r.refY = r.length * kDefaultEarY;
+    r.listenerX = r.width * std::clamp(earX, kMinEar, kMaxEar);
+    r.listenerY = r.length * std::clamp(earY, kMinEar, kMaxEar);
     r.listenerZ = std::min(1.6, r.height * 0.5);
     return r;
 }
@@ -423,6 +425,18 @@ void SpatialEngine::process(const float* inL, const float* inR, float* outL, flo
     }
 }
 
+void SpatialEngine::setParams(const Params& p)
+{
+    target = p;
+    if (p.pathInRoom)
+    {
+        const Room room = Room::fromSize(p.roomSize, p.listenerX, p.listenerY);
+        const auto heard = seenFromEar({ p.azimuthDeg, p.distance }, room.refX - room.listenerX, room.refY - room.listenerY);
+        target.azimuthDeg = heard.azimuthDeg;
+        target.distance = heard.distance;
+    }
+}
+
 void SpatialEngine::smoothParams(int n)
 {
     const double shareTarget = target.itdFullBand ? 1.0 : 0.0;
@@ -450,6 +464,8 @@ void SpatialEngine::smoothParams(int n)
     logs(cur.itdCrossoverHz, target.itdCrossoverHz);
     lin(highItdShare, shareTarget);
     lin(cur.dopplerAmount, target.dopplerAmount);
+    lin(cur.listenerX, target.listenerX);
+    lin(cur.listenerY, target.listenerY);
 }
 
 // The shared delay for Doppler: the centre of the range plus the moving distance's lead over the
@@ -526,7 +542,7 @@ void SpatialEngine::processChunk(const float* inL, const float* inR, float* outL
     updateDoppler(n);
     updatePresence(cur.roomPresenceDb);
 
-    const Room room = Room::fromSize(cur.roomSize);
+    const Room room = Room::fromSize(cur.roomSize, cur.listenerX, cur.listenerY);
     std::array<TapTarget, kNumTaps> taps;
     double lateDelay = 0.0;
 

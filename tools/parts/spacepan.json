@@ -9,7 +9,7 @@
     { "no": 5, "key": "room:behind", "name": "耳より後ろの暗い所（音源は置けません）", "code": "RoomView::paint, fillRect below Frame::head", "note": "" },
     { "no": 6, "key": "room:corner", "name": "部屋の角のつまみ（大きさを変える）", "code": "RoomView::Grab::Corner (roomSize)", "note": "" },
     { "no": 7, "key": "room:sizeText", "name": "部屋の大きさの文字（幅 × 奥行き）", "code": "RoomView::paint, text above the corner", "note": "" },
-    { "no": 8, "key": "room:listener", "name": "耳（聴く人、上が正面）", "code": "RoomView::paint, Frame::head", "note": "" },
+    { "no": 8, "key": "room:listener", "name": "耳（聴く人の位置、上が正面）", "code": "RoomView::Grab::Ear (earX, earY), Frame::head", "note": "動かすと部屋の中で聴く位置が変わります" },
     { "no": 9, "key": "room:arc", "name": "A から B への弧（橙色、Circle の道筋）", "code": "RoomView::Grab::Arc, space::pointOnPath", "note": "Path が Circle のときだけ出ます" },
     { "no": 10, "key": "room:A", "name": "A の点（道筋の始まり）", "code": "RoomView::Grab::A (azimuth, distance)", "note": "Path が Free のときは出ません" },
     { "no": 11, "key": "room:B", "name": "B の点（道筋の終わり）", "code": "RoomView::Grab::B (bAzimuth, bDistance)", "note": "Path が Free のときは出ません" },
@@ -37,6 +37,9 @@
     { "no": 33, "key": "knob:late", "name": "Late のつまみ", "code": "SpacePanEditor::knobs (late): slider, label", "note": "" },
     { "no": 34, "key": "knob:mix", "name": "Dry/Wet のつまみ", "code": "SpacePanEditor::knobs (mix): slider, label", "note": "" },
     { "no": 35, "key": "knob:dopplerAmount", "name": "Doppler の Amount のつまみ", "code": "SpacePanEditor::knobs (dopplerAmount): slider, label", "note": "Doppler を切ると薄くなります" },
-    { "no": 36, "key": "room:line", "name": "A から B への線（橙色、Line の道筋）", "code": "RoomView::Grab::Line, space::pointOnPath", "note": "Path が Line のときだけ出ます" }
+    { "no": 36, "key": "room:line", "name": "A から B への線（橙色、Line の道筋）", "code": "RoomView::Grab::Line, space::pointOnPath", "note": "Path が Line のときだけ出ます" },
+    { "no": 37, "key": "room:centre", "name": "道筋の中心（＋の印）", "code": "RoomView::paint, pathOffset", "note": "In Room のときだけ出ます。Circle の円の中心で、耳が初めにいる場所です" },
+    { "no": 38, "key": "ear:withEar", "name": "With Ear のボタン（音源も耳と一緒に動く）", "code": "SpacePanEditor::earButtons[0]", "note": "" },
+    { "no": 39, "key": "ear:inRoom", "name": "In Room のボタン（音源は部屋に止まる）", "code": "SpacePanEditor::earButtons[1]", "note": "" }
   ]
 }

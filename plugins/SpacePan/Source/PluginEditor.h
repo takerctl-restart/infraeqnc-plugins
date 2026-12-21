@@ -31,11 +31,18 @@ private:
         juce::Point<float> toScreen(double x, double y) const { return { head.x + (float) x * scale, head.y - (float) y * scale }; }
         juce::Point<double> toMetres(juce::Point<float> p) const { return { (p.x - head.x) / scale, (head.y - p.y) / scale }; }
     };
-    enum class Grab { None, Source, A, B, Arc, Line, Corner };
+    enum class Grab { None, Source, A, B, Arc, Line, Corner, Ear };
 
     Frame frame() const;
     Frame fitFrame() const;
     space::PathMode mode() const;
+    space::Room room() const;                                // with the ear where it sits now
+    bool pathInRoom() const;
+    // Metres from the ear to the reference point the path is drawn around (0 while the path moves with the ear)
+    juce::Point<double> pathOffset() const;
+    juce::Point<double> toEar(space::PathPoint p) const { return toXYPoint(p) + pathOffset(); }
+    space::PathPoint fromEar(juce::Point<double> m) const;  // the path's own point at m (metres from the ear)
+    static juce::Point<double> toXYPoint(space::PathPoint p);
     space::PathPoint pointA() const;
     space::PathPoint pointB() const;
     double gridStep(const Frame&) const;
@@ -51,12 +58,13 @@ private:
 
     friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     SpacePanProcessor& proc;
-    juce::RangedAudioParameter *aAz, *aDist, *bAz, *bDist, *position, *roomSize;
+    juce::RangedAudioParameter *aAz, *aDist, *bAz, *bDist, *position, *roomSize, *earX, *earY, *earMode;
     Grab grab = Grab::None;
     Frame frozen;                          // the frame stays put while dragging
     juce::Point<double> downAt;            // metres
     space::PathPoint downA, downB;
     double downRoom = 10.0, downCornerDist = 1.0;
+    juce::Point<double> downEar;          // the ear in the room's metres, at the press
 };
 
 class SpacePanEditor : public juce::AudioProcessorEditor
@@ -87,6 +95,8 @@ private:
     std::vector<juce::Rectangle<int>> sectionTitles;
     juce::ToggleButton pathButtons[3];
     std::unique_ptr<juce::ParameterAttachment> pathAtt;
+    juce::ToggleButton earButtons[2];                  // With Ear, In Room
+    std::unique_ptr<juce::ParameterAttachment> earAtt;
     juce::ToggleButton snapButton { "Snap" };
     juce::ToggleButton dopplerButton { "Doppler" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dopplerAtt;

@@ -176,6 +176,33 @@
       "default": 0.5,
       "unit": "pct",
       "tip": "動かしたときの音程の変わり方です。100 % で実際の音の速さどおり、200 % で倍に変わります"
+    },
+    {
+      "id": "earX",
+      "name": "Ear Left-Right",
+      "min": 0.05,
+      "max": 0.95,
+      "default": 0.5,
+      "unit": "pct",
+      "tip": "部屋の中の、聴く人の位置です"
+    },
+    {
+      "id": "earY",
+      "name": "Ear Front-Back",
+      "min": 0.05,
+      "max": 0.95,
+      "default": 0.4,
+      "unit": "pct",
+      "tip": "部屋の中の、聴く人の位置です"
+    },
+    {
+      "id": "earMode",
+      "name": "Path With Ear",
+      "type": "choice",
+      "options": [ "With Ear", "In Room" ],
+      "min": 0,
+      "max": 1,
+      "default": 0
     }
   ],
   "layout": {

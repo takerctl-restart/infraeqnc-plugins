@@ -7,6 +7,7 @@
 // on its own.
 
 #include "DspUtil.h"
+#include "Path.h"
 #include "FdnReverb.h"
 #include "HeadModel.h"
 
@@ -45,6 +46,14 @@ struct Params
     // dopplerAmount scales the shift; 1 = sound at 343 m/s.
     bool doppler = false;
     double dopplerAmount = 1.0; // 0..kDopplerMaxAmount
+
+    // Where the ear sits in the room, as a share of the width (from the left wall) and of the length
+    // (from the back wall).
+    double listenerX = 0.5, listenerY = 0.4;
+    // false: azimuthDeg and distance are the ear's own, so the source moves with the ear and only the room
+    // answers differently. true: they are about the room's reference point, so the source stays in the room
+    // and the ear moves away from it (SpatialEngine::setParams turns them into the ear's view).
+    bool pathInRoom = false;
 };
 
 constexpr double kDopplerMaxAmount = 2.0;
@@ -62,8 +71,13 @@ struct Room
 {
     double width = 10, length = 13, height = 3.5;
     double listenerX = 5.0, listenerY = 5.2, listenerZ = 1.6;
+    // The reference point a path kept in the room is drawn around: where the ear sits by default
+    double refX = 5.0, refY = 5.2;
 
-    static Room fromSize(double size);
+    // earX, earY: where the ear sits, as shares of the width and the length (see Params)
+    static Room fromSize(double size, double earX = kDefaultEarX, double earY = kDefaultEarY);
+    static constexpr double kDefaultEarX = 0.5, kDefaultEarY = 0.4;
+    static constexpr double kMinEar = 0.05, kMaxEar = 0.95;
     double volume() const { return width * length * height; }
     double surface() const { return 2.0 * (width * length + width * height + length * height); }
     double rt60(double absorption, double decay) const;
@@ -162,7 +176,9 @@ public:
 
     // Doppler adds a fixed delay while it is on (the centre of its range), so it changes only when switched.
     int latencySamples() const { return baseDelay + (target.doppler ? dopplerCentre : 0); }
-    void setParams(const Params& p) { target = p; }
+    // A path kept in the room is turned into where the ear hears it here, so everything after this sees
+    // the ear's own azimuth and distance (and they glide as the ear moves).
+    void setParams(const Params& p);
 
     // inR may be null for a mono input. Inputs and outputs may alias.
     void process(const float* inL, const float* inR, float* outL, float* outR, int n);

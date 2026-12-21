@@ -8,6 +8,8 @@
 // A and B move on their own in Circle and Line. The room's corner sets Room Size.
 
 const ROOM_TIP = '耳と音源の位置関係のイメージです';
+const EAR_TIP = '部屋の中の、聴く人の位置です';
+const EAR_MODE_TIPS = ['音源も耳と一緒に動きます。変わるのは部屋の響きだけです', '音源は部屋に止まり、耳だけが動きます'];
 const CORNER_TIP = '部屋の大きさを変えます';
 const PATH_TIPS = ['音源を好きな位置に置きます', '耳を中心に、A から B まで回り込みます', 'A から B まで、まっすぐ進みます'];
 const PATH_ORDER = [1, 0, 2]; // buttons in the order shown: Circle, Free, Line
@@ -17,10 +19,14 @@ const MIN_DIST = 0.3, MAX_DIST = 20; // space::kMinDistance, kMaxDistance
 const RAD = Math.PI / 180;
 
 // space::Room::fromSize and Room::rt60
-function roomFor(size) {
+// earX, earY: where the ear sits, as shares of the width (from the left wall) and the length (from the back)
+const EAR_X = 0.5, EAR_Y = 0.4, EAR_MIN = 0.05, EAR_MAX = 0.95; // space::Room::kDefaultEar*, kMinEar, kMaxEar
+function roomFor(size, earX = EAR_X, earY = EAR_Y) {
   const r = { width: size, length: size * 1.3, height: Math.min(12, Math.max(2.5, size * 0.35)) };
-  r.listenerX = r.width * 0.5;
-  r.listenerY = r.length * 0.4;
+  r.refX = r.width * EAR_X; // the point a path kept in the room is drawn around
+  r.refY = r.length * EAR_Y;
+  r.listenerX = r.width * Math.min(EAR_MAX, Math.max(EAR_MIN, earX));
+  r.listenerY = r.length * Math.min(EAR_MAX, Math.max(EAR_MIN, earY));
   return r;
 }
 function rt60(r, absorption, decay) {
@@ -60,6 +66,7 @@ export function mount(api) {
   el.innerHTML = `${api.header()}<div class="ix-body"><div class="sp-left">
       <div class="sp-room" role="application" tabindex="0" aria-label="部屋の図" title="${ROOM_TIP}"><canvas></canvas></div>
       <div class="sp-under"><div class="sp-paths" role="radiogroup" aria-label="Path"></div>
+        <div class="sp-ears" role="radiogroup" aria-label="Path With Ear"></div>
         <button class="lamp sp-snap" type="button" aria-pressed="true" title="${SNAP_TIP}">Snap</button></div>
     </div><div class="sp-sections"></div></div>`;
 
@@ -87,6 +94,12 @@ export function mount(api) {
   const mode = () => Math.round(v('path'));
   const pointA = () => ({ az: v('azimuth'), dist: v('distance') });
   const pointB = () => ({ az: v('bAzimuth'), dist: v('bDistance') });
+  const roomNow = () => roomFor(v('roomSize'), v('earX'), v('earY'));
+  const inRoom = () => v('earMode') > 0.5;
+  // Metres from the ear to the point the path is drawn around (0 while the path moves with the ear)
+  const offset = () => { if (!inRoom()) return { x: 0, y: 0 }; const r = roomNow(); return { x: r.refX - r.listenerX, y: r.refY - r.listenerY }; };
+  const toEar = (p) => { const m = toXY(p), o = offset(); return { x: m.x + o.x, y: m.y + o.y }; };
+  const fromEar = (m) => { const o = offset(); return fromXY({ x: m.x - o.x, y: m.y - o.y }); };
 
   // ---------- path buttons and Snap ----------
   const pathBox = el.querySelector('.sp-paths');
@@ -113,6 +126,27 @@ export function mount(api) {
     if (k) k.style.opacity = mode() === 0 ? '0.45' : '';
     draw();
   }
+  // With Ear / In Room, just left of Snap
+  const earParam = params[indexOf.earMode];
+  const earButtons = [0, 1].map((i) => {
+    const b = document.createElement('button');
+    b.className = 'lamp';
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.textContent = earParam.options[i];
+    b.title = EAR_MODE_TIPS[i];
+    b.addEventListener('click', () => { set('earMode', i); syncEar(); });
+    el.querySelector('.sp-ears').append(b);
+    return b;
+  });
+  function syncEar() {
+    earButtons.forEach((b, i) => {
+      const on = Math.round(v('earMode')) === i;
+      b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-checked', String(on));
+    });
+    draw();
+  }
   let snap = true; // on until turned off, as in the VST3
   const snapBtn = el.querySelector('.sp-snap');
   snapBtn.addEventListener('click', () => { snap = !snap; snapBtn.setAttribute('aria-pressed', String(snap)); });
@@ -120,22 +154,28 @@ export function mount(api) {
   // Listener-centred metres: x to the right, y to the front. Fits the room and the path.
   function fitFrame() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    const room = roomFor(v('roomSize'));
+    const room = roomNow();
     let x0 = -room.listenerX, x1 = room.width - room.listenerX, y0 = -room.listenerY, y1 = room.length - room.listenerY;
     const add = (m) => { x0 = Math.min(x0, m.x); x1 = Math.max(x1, m.x); y0 = Math.min(y0, m.y); y1 = Math.max(y1, m.y); };
-    for (let i = 0; i <= 16; i++) add(toXY(pointOnPath(mode(), pointA(), pointB(), i / 16)));
-    if (mode() !== 0) add(toXY(pointB()));
+    for (let i = 0; i <= 16; i++) add(toEar(pointOnPath(mode(), pointA(), pointB(), i / 16)));
+    if (mode() !== 0) add(toEar(pointB()));
     x0 -= 0.6; x1 += 0.6; y0 -= 0.6; y1 += 0.6;
     const area = { x: 16, y: 26, w: w - 32, h: h - 26 - 36 };
     const scale = Math.min(area.w / (x1 - x0), area.h / (y1 - y0));
     const cx = area.x + area.w / 2, cy = area.y + area.h / 2;
     return { scale, hx: cx - ((x0 + x1) / 2) * scale, hy: cy + ((y0 + y1) / 2) * scale };
   }
-  const frame = () => (grab ? frozen : fitFrame());
+  function frame() {
+    if (!grab) return fitFrame();
+    if (grab !== 'ear') return frozen;
+    // While the ear is dragged the room holds still and the ear follows the pointer
+    const r = roomNow();
+    return { ...frozen, hx: frozen.hx + (r.listenerX - down.ear.x) * frozen.scale, hy: frozen.hy - (r.listenerY - down.ear.y) * frozen.scale };
+  }
   const toScreen = (f, m) => [f.hx + m.x * f.scale, f.hy - m.y * f.scale];
   const toMetres = (f, sx, sy) => ({ x: (sx - f.hx) / f.scale, y: (f.hy - sy) / f.scale });
   const gridStep = (f) => [0.25, 0.5, 1, 2, 5].find((s) => s * f.scale >= 18) ?? 10;
-  const cornerXY = () => { const r = roomFor(v('roomSize')); return { x: r.width - r.listenerX, y: r.length - r.listenerY }; };
+  const cornerXY = () => { const r = roomNow(); return { x: r.width - r.listenerX, y: r.length - r.listenerY }; };
 
   function snapped(p, f) {
     if (!snap) return p;
@@ -147,7 +187,7 @@ export function mount(api) {
   function nearestPosition(m) {
     let best = 0, bestD = Infinity;
     for (let i = 0; i <= 400; i++) {
-      const q = toXY(pointOnPath(mode(), pointA(), pointB(), i / 400));
+      const q = toEar(pointOnPath(mode(), pointA(), pointB(), i / 400));
       const d = Math.hypot(q.x - m.x, q.y - m.y);
       if (d < bestD) { bestD = d; best = i / 400; }
     }
@@ -157,26 +197,30 @@ export function mount(api) {
     const near = (m, r) => { const [x, y] = toScreen(f, m); return Math.hypot(x - sx, y - sy) < r; };
     if (near(cornerXY(), 9)) return 'corner';
     if (mode() !== 0) {
-      if (near(toXY(pointA()), 9)) return 'a';
-      if (near(toXY(pointB()), 9)) return 'b';
+      if (near(toEar(pointA()), 9)) return 'a';
+      if (near(toEar(pointB()), 9)) return 'b';
     }
-    if (near(toXY(pointOnPath(mode(), pointA(), pointB(), v('position'))), 11)) return 'source';
-    if (mode() !== 0 && near(toXY(pointOnPath(mode(), pointA(), pointB(), nearestPosition(toMetres(f, sx, sy)))), 6))
+    if (near(toXY(heard()), 11)) return 'source';
+    if (near({ x: 0, y: 0 }, 10)) return 'ear';
+    if (mode() !== 0 && near(toEar(pointOnPath(mode(), pointA(), pointB(), nearestPosition(toMetres(f, sx, sy)))), 6))
       return mode() === 1 ? 'arc' : 'line';
     return 'source'; // elsewhere: the source comes to the pointer
   }
+  // space::seenFromEar: where the ear hears the source (a point behind the ear lands on its side)
+  const heard = () => fromEar(toEar(pointOnPath(mode(), pointA(), pointB(), v('position'))));
   const setPoint = (az, dist, p) => { set(az, Math.round(p.az * 10) / 10); set(dist, Math.round(p.dist * 100) / 100); };
 
   function dragTo(sx, sy) {
     const f = frozen, m = toMetres(f, sx, sy);
     if (grab === 'source') {
-      if (mode() === 0) setPoint('azimuth', 'distance', snapped(fromXY(m), f));
+      if (mode() === 0) setPoint('azimuth', 'distance', snapped(fromEar(m), f));
       else set('position', nearestPosition(m));
-    } else if (grab === 'a') setPoint('azimuth', 'distance', snapped(fromXY(m), f));
-    else if (grab === 'b') setPoint('bAzimuth', 'bDistance', snapped(fromXY(m), f));
+    } else if (grab === 'a') setPoint('azimuth', 'distance', snapped(fromEar(m), f));
+    else if (grab === 'b') setPoint('bAzimuth', 'bDistance', snapped(fromEar(m), f));
     else if (grab === 'arc') {
-      // Both distances scale together, so the arc keeps its shape
-      let ratio = Math.max(Math.hypot(m.x, m.y), 0.05) / Math.max(Math.hypot(down.at.x, down.at.y), 0.05);
+      // Both distances scale together, so the arc keeps its shape (about the point the path is drawn around)
+      const o = offset();
+      let ratio = Math.max(Math.hypot(m.x - o.x, m.y - o.y), 0.05) / Math.max(Math.hypot(down.at.x - o.x, down.at.y - o.y), 0.05);
       if (snap) { const s = gridStep(f); ratio = Math.max(s, s * Math.round((down.a.dist * ratio) / s)) / down.a.dist; }
       ratio = clamp(ratio, MIN_DIST / Math.min(down.a.dist, down.b.dist), MAX_DIST / Math.max(down.a.dist, down.b.dist));
       set('distance', down.a.dist * ratio);
@@ -191,6 +235,13 @@ export function mount(api) {
       setPoint('bAzimuth', 'bDistance', fromXY({ x: pb.x + dx, y: pb.y + dy }));
     } else if (grab === 'corner') {
       set('roomSize', (down.room * Math.hypot(m.x, m.y)) / down.cornerDist);
+    } else if (grab === 'ear') {
+      // In the room's metres; Snap puts the ear on the lines through the reference point
+      const r = roomNow();
+      let x = down.ear.x + m.x - down.at.x, y = down.ear.y + m.y - down.at.y;
+      if (snap) { const s = gridStep(f); x = r.refX + s * Math.round((x - r.refX) / s); y = r.refY + s * Math.round((y - r.refY) / s); }
+      set('earX', x / r.width);
+      set('earY', y / r.length);
     }
     refreshKnobs();
     draw();
@@ -205,7 +256,9 @@ export function mount(api) {
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    const f = frame(), room = roomFor(v('roomSize')), md = mode();
+    const f = frame(), room = roomNow(), md = mode();
+    const o = offset();
+    const [ox, oy] = toScreen(f, o); // what the path is drawn around: the ear, or the room's reference point
     const lamp = col('--ix-lamp-on'), text = col('--ix-text'), dim = col('--ix-dim'), display = col('--ix-display');
 
     // Grid, centred on the listener: rings and 15° rays for Circle, squares otherwise
@@ -214,12 +267,13 @@ export function mount(api) {
     g.beginPath();
     if (md === 1) {
       const far = w + h;
-      for (let r = step; r * f.scale < far; r += step) { g.moveTo(f.hx - r * f.scale, f.hy); g.arc(f.hx, f.hy, r * f.scale, Math.PI, 2 * Math.PI); }
-      for (let deg = -90; deg <= 90; deg += 15) { g.moveTo(f.hx, f.hy); g.lineTo(f.hx + Math.sin(deg * RAD) * far, f.hy - Math.cos(deg * RAD) * far); }
+      for (let r = step; r * f.scale < far; r += step) { g.moveTo(ox - r * f.scale, oy); g.arc(ox, oy, r * f.scale, Math.PI, 2 * Math.PI); }
+      for (let deg = -90; deg <= 90; deg += 15) { g.moveTo(ox, oy); g.lineTo(ox + Math.sin(deg * RAD) * far, oy - Math.cos(deg * RAD) * far); }
     } else {
+      // Lines through the point the path is drawn around, so Snap lands on them
       const lo = toMetres(f, 0, h), hi = toMetres(f, w, 0);
-      for (let x = step * Math.floor(lo.x / step); x <= hi.x; x += step) { const sx = Math.round(f.hx + x * f.scale) + 0.5; g.moveTo(sx, 0); g.lineTo(sx, h); }
-      for (let y = step * Math.floor(lo.y / step); y <= hi.y; y += step) { const sy = Math.round(f.hy - y * f.scale) + 0.5; g.moveTo(0, sy); g.lineTo(w, sy); }
+      for (let x = o.x + step * Math.floor((lo.x - o.x) / step); x <= hi.x; x += step) { const sx = Math.round(f.hx + x * f.scale) + 0.5; g.moveTo(sx, 0); g.lineTo(sx, h); }
+      for (let y = o.y + step * Math.floor((lo.y - o.y) / step); y <= hi.y; y += step) { const sy = Math.round(f.hy - y * f.scale) + 0.5; g.moveTo(0, sy); g.lineTo(w, sy); }
     }
     g.stroke();
     // Behind the listener: the source cannot go there
@@ -235,8 +289,14 @@ export function mount(api) {
     g.fillStyle = dim; g.font = '12px system-ui, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom';
     g.fillText(`${room.width.toFixed(1)} × ${room.length.toFixed(1)} m`, cx + 5.5, cy - 8);
 
+    // The point a path kept in the room is drawn around
+    if (inRoom()) {
+      g.strokeStyle = dim; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(ox - 6, oy); g.lineTo(ox + 6, oy); g.moveTo(ox, oy - 6); g.lineTo(ox, oy + 6); g.stroke();
+    }
+
     // Listener, facing up
-    g.fillStyle = text;
+    g.fillStyle = grab === 'ear' ? lamp : text;
     g.beginPath(); g.arc(f.hx, f.hy, 7, 0, 2 * Math.PI); g.fill();
     g.beginPath(); g.moveTo(f.hx - 3.5, f.hy - 7.5); g.lineTo(f.hx, f.hy - 13); g.lineTo(f.hx + 3.5, f.hy - 7.5); g.fill();
 
@@ -245,11 +305,11 @@ export function mount(api) {
       g.globalAlpha = grab === 'arc' || grab === 'line' ? 0.9 : 0.5;
       g.strokeStyle = lamp; g.lineWidth = 1.5;
       g.beginPath();
-      for (let i = 0; i <= 96; i++) { const [x, y] = toScreen(f, toXY(pointOnPath(md, a, b, i / 96))); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+      for (let i = 0; i <= 96; i++) { const [x, y] = toScreen(f, toEar(pointOnPath(md, a, b, i / 96))); i ? g.lineTo(x, y) : g.moveTo(x, y); }
       g.stroke(); g.globalAlpha = 1;
       g.font = 'bold 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       [[a, 'A'], [b, 'B']].forEach(([p, name]) => {
-        const [x, y] = toScreen(f, toXY(p));
+        const [x, y] = toScreen(f, toEar(p));
         g.fillStyle = display; g.fillRect(x - 7, y - 7, 14, 14);
         g.strokeStyle = grab === name.toLowerCase() ? lamp : text; g.strokeRect(x - 7, y - 7, 14, 14);
         g.fillStyle = g.strokeStyle; g.fillText(name, x, y + 0.5);
@@ -257,7 +317,7 @@ export function mount(api) {
     }
 
     // The source: one dot, or two (L and R) for a stereo input spread by Width
-    const at = pointOnPath(md, a, b, v('position'));
+    const at = heard();
     const spread = v('width') * MAX_SPREAD_DEG * stereo;
     const two = spread > 0.5;
     const [mx, my] = toScreen(f, toXY(at));
@@ -285,7 +345,7 @@ export function mount(api) {
   box.addEventListener('contextmenu', (e) => {
     const [sx, sy] = local(e);
     const hit = hitTest(sx, sy, fitFrame());
-    const id = { corner: 'roomSize', a: 'azimuth', b: 'bAzimuth', arc: 'distance', line: 'azimuth' }[hit] ?? (mode() === 0 ? 'azimuth' : 'position');
+    const id = { corner: 'roomSize', a: 'azimuth', b: 'bAzimuth', arc: 'distance', line: 'azimuth', ear: 'earX' }[hit] ?? (mode() === 0 ? 'azimuth' : 'position');
     api.valueEntry(e, indexOf[id], () => { refreshKnobs(); draw(); });
   });
   box.addEventListener('pointerdown', (e) => {
@@ -295,19 +355,22 @@ export function mount(api) {
     frozen = fitFrame();
     grab = hitTest(sx, sy, frozen);
     const c = cornerXY();
-    down = { at: toMetres(frozen, sx, sy), a: pointA(), b: pointB(), room: v('roomSize'), cornerDist: Math.max(0.1, Math.hypot(c.x, c.y)) };
+    const r = roomNow();
+    down = { at: toMetres(frozen, sx, sy), a: pointA(), b: pointB(), room: v('roomSize'), cornerDist: Math.max(0.1, Math.hypot(c.x, c.y)),
+             ear: { x: r.listenerX, y: r.listenerY } };
     // Grabbing the arc or the line holds it where it is; anywhere else the source comes to the pointer
     if (grab === 'source') dragTo(sx, sy); else draw();
   });
   box.addEventListener('pointermove', (e) => {
     if (grab) { dragTo(...local(e)); return; }
-    box.title = hitTest(...local(e), fitFrame()) === 'corner' ? CORNER_TIP : ROOM_TIP; // the corner has its own tip
+    const hit = hitTest(...local(e), fitFrame()); // the corner and the ear have their own tips
+    box.title = hit === 'corner' ? CORNER_TIP : hit === 'ear' ? EAR_TIP : ROOM_TIP;
   });
   box.addEventListener('pointerup', () => { grab = null; draw(); });
   box.addEventListener('pointercancel', () => { grab = null; draw(); });
   box.addEventListener('dblclick', (e) => {
     const hit = hitTest(...local(e), fitFrame());
-    const ids = { corner: ['roomSize'], a: ['azimuth', 'distance'], b: ['bAzimuth', 'bDistance'], source: mode() === 0 ? ['azimuth', 'distance'] : ['position'] }[hit] ?? [];
+    const ids = { corner: ['roomSize'], ear: ['earX', 'earY'], a: ['azimuth', 'distance'], b: ['bAzimuth', 'bDistance'], source: mode() === 0 ? ['azimuth', 'distance'] : ['position'] }[hit] ?? [];
     for (const id of ids) setValue(indexOf[id], params[indexOf[id]].default);
     refreshKnobs(); draw();
   });
@@ -331,6 +394,7 @@ export function mount(api) {
   body.addEventListener('keydown', () => requestAnimationFrame(draw));
   body.addEventListener('dblclick', () => requestAnimationFrame(draw));
   syncPath();
+  syncEar();
 
   return (d) => {
     stereo += 0.25 * ((d.values[0] ?? 0) - stereo);

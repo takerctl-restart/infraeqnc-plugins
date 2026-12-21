@@ -194,7 +194,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 .sp-left { display: grid; gap: 8px; align-content: start; }
 .sp-under { display: flex; align-items: center; gap: 22px; }
 .sp-paths { display: flex; gap: 22px; }
-.sp-snap { margin-left: auto; }
+.sp-ears { display: flex; gap: 22px; margin-left: auto; } /* With Ear / In Room, just left of Snap */
 .sp-room { position: relative; aspect-ratio: 560 / 500; min-height: 300px; background: var(--ix-display); border-radius: 2px; cursor: pointer; touch-action: none; }
 .sp-room canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sp-room:focus-visible { outline: 1px solid var(--ix-rim); }
