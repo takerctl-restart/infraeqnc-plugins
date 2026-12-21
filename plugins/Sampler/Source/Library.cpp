@@ -41,7 +41,7 @@ juce::File Library::cacheDir()
     const auto local = juce::SystemStats::getEnvironmentVariable("LOCALAPPDATA", {});
     const auto base = juce::File::isAbsolutePath(local) ? juce::File(local)
                                                         : juce::File::getSpecialLocation(juce::File::tempDirectory);
-    return base.getChildFile("infraeqnc").getChildFile("Sampler").getChildFile("SoundFonts");
+    return base.getChildFile("infraeqnc").getChildFile("Sampler").getChildFile("Cache");
 }
 
 void Library::load()
@@ -113,7 +113,10 @@ juce::Array<juce::File> Library::instrumentsIn(const juce::File& dir)
 
 juce::File Library::neighbour(const juce::File& f, int step)
 {
-    auto files = f.getParentDirectory().findChildFiles(juce::File::findFiles | juce::File::ignoreHiddenFiles, false, wildcard());
+    // Instruments step through instruments, audio files through audio files
+    const bool audio = f.hasFileExtension(audioWildcard().removeCharacters("*"));
+    auto files = f.getParentDirectory().findChildFiles(juce::File::findFiles | juce::File::ignoreHiddenFiles, false,
+                                                       audio ? audioWildcard() : wildcard());
     if (files.isEmpty())
         return {};
     PathOrder order;

@@ -4,6 +4,7 @@
 #include "../Source/Library.h"
 #include "../Source/SoundFont.h"
 #include "../Source/KeyMap.h"
+#include "../Source/Formats.h"
 #include <cstdlib>
 #include <cstdio>
 
@@ -361,6 +362,74 @@ int main()
         const double want3 = 440.0 * std::pow(2.0, -9.0 / 12.0) * 1.25;
         check(std::abs(third - want3) < 0.5,
               juce::String::formatted("Chord: E4 over C4 at %.2f Hz (5/4 = %.2f, equal 329.63), unmoved by the C5 after it", third, want3));
+    }
+    {
+        // Plain audio files mapped by the key in their names, and DecentSampler presets
+        const auto temp = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
+                                         juce::File::tempDirectory).getFullPathName()));
+        auto p = make(); // writes the sine sample
+        const auto sine = temp.getChildFile("SamplerHostTests").getChildFile("sine100ms.wav");
+        const auto root = temp.getChildFile("SamplerFormatsTest");
+        root.deleteRecursively();
+        const auto kit = root.getChildFile("Piano");
+        kit.createDirectory();
+        for (auto name : { "Pno_C4.wav", "Pno_E4.wav", "Pno_G4.wav", "Pno_G4 (2).wav", "Other_C4.wav" })
+            sine.copyFileTo(kit.getChildFile(name));
+        juce::String rest;
+        const bool names = formats::keyInName("Piano_C4_ff", &rest) == 60 && rest == "piano ff"
+                           && formats::keyInName("Strings-F#3") == 54 && formats::keyInName("Bass Db2") == 37
+                           && formats::keyInName("Lead Cs5") == 73 && formats::keyInName("Kick") == -1
+                           && formats::keyInName("Pad 060") == 60;
+        const auto sfz = formats::audioFiles(kit.getChildFile("Pno_E4.wav"), root.getChildFile("cache"));
+        const auto text = sfz.loadFileAsString();
+        const bool mapped = text.contains("sample=Pno_C4.wav lokey=0 hikey=62 pitch_keycenter=60")
+                            && text.contains("sample=Pno_E4.wav lokey=63 hikey=65 pitch_keycenter=64")
+                            && text.contains("lokey=66 hikey=127 pitch_keycenter=67 seq_length=2") && !text.contains("Other");
+        // The files do not loop: measured within their first 0.08 s
+        auto early = [](const juce::AudioBuffer<float>& b) {
+            juce::AudioBuffer<float> part(1, 4096);
+            part.copyFrom(0, 0, b, 0, 0, 4096);
+            return frequency(part, 0);
+        };
+        p->loadInstrument(kit.getChildFile("Pno_E4.wav"));
+        const double onE = early(play(*p, { juce::MidiMessage::noteOn(1, 64, (juce::uint8) 100) }));
+        p->reset();
+        const double belowG = early(play(*p, { juce::MidiMessage::noteOn(1, 66, (juce::uint8) 100) }));
+        check(names && mapped && std::abs(onE - 440.0) < 1.0 && std::abs(belowG - 415.3) < 1.0,
+              juce::String::formatted("Audio files: keys from names, ranges halfway between; E4's file on its key %.1f Hz, "
+                                      "key 66 from G4's %.1f Hz (415.3)", onE, belowG));
+
+        // DecentSampler: tuning +12 on a sample of keys 60-72, the groups' volume, a disabled group left out
+        root.getChildFile("ds").getChildFile("Samples").createDirectory();
+        sine.copyFileTo(root.getChildFile("ds").getChildFile("Samples").getChildFile("a.wav"));
+        const auto preset = root.getChildFile("ds").getChildFile("Test.dspreset");
+        preset.replaceWithText(R"(<?xml version="1.0"?>
+<DecentSampler minVersion="1.0.0">
+  <groups volume="-6dB" attack="0.01" release="0.2">
+    <group>
+      <sample path="Samples\a.wav" rootNote="69" loNote="60" hiNote="72" tuning="12" loopEnabled="true" loopStart="0" loopEnd="4799"/>
+    </group>
+    <group enabled="false">
+      <sample path="Samples/a.wav" rootNote="50" loNote="0" hiNote="59"/>
+    </group>
+    <group seqMode="round_robin" tags="rr">
+      <sample path="Samples/a.wav" rootNote="90" loNote="90" hiNote="90" seqPosition="1"/>
+      <sample path="Samples/a.wav" rootNote="90" loNote="90" hiNote="90" seqPosition="2" silencedByTags="rr"/>
+    </group>
+  </groups>
+</DecentSampler>)");
+        auto d = make();
+        const bool dsLoaded = d->loadInstrument(preset);
+        const double up = frequency(play(*d, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100) }), 0);
+        d->reset();
+        const float off = play(*d, { juce::MidiMessage::noteOn(1, 50, (juce::uint8) 100) }).getMagnitude(0, 0, 48000);
+        const auto dsText = formats::decentSampler(preset, root.getChildFile("cache")).loadFileAsString();
+        check(dsLoaded && std::abs(up - 880.0) < 2.0 && off < 1e-6f && d->numRegions() == 3 && dsText.contains("volume=-6 ")
+                  && dsText.contains("ampeg_attack=0.01") && dsText.contains("seq_length=2 seq_position=2")
+                  && dsText.contains("group=1000") && dsText.contains("off_by=1000"),
+              juce::String::formatted("DecentSampler: %.1f Hz on key 69 with tuning +12, key 50 (disabled group) %.1e, %d regions",
+                                      up, off, d->numRegions()));
+        root.deleteRecursively();
     }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;

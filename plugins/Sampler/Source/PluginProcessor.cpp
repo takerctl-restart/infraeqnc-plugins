@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include "infraeqnc/State.h"
 #include "Library.h"
+#include "Formats.h"
 
 const juce::Identifier SamplerProcessor::kFileProperty { "instrument" }, SamplerProcessor::kBankProperty { "bank" },
     SamplerProcessor::kProgramProperty { "program" };
@@ -164,6 +165,10 @@ bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int prog
             play = sf2::toSfz(file, bank, program, Library::cacheDir());
         }
     }
+    else if (formats::isDecentSampler(file))
+        play = formats::decentSampler(file, Library::cacheDir());
+    else if (formats::isAudio(file))
+        play = formats::audioFiles(file, Library::cacheDir());
     bool ok = false;
     {
         std::lock_guard<std::mutex> lock(synthLock);

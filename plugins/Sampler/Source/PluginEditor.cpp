@@ -443,7 +443,7 @@ void SamplerEditor::showTab(int index)
 
 void SamplerEditor::openInstrument()
 {
-    chooser = std::make_unique<juce::FileChooser>("Open an instrument", proc.instrumentFile(), Library::wildcard());
+    chooser = std::make_unique<juce::FileChooser>("Open an instrument", proc.instrumentFile(), Library::openWildcard());
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser& fc) {
                              const auto file = fc.getResult();
@@ -502,7 +502,7 @@ void SamplerEditor::timerCallback()
     juce::String info;
     if (file != juce::File())
         info = !file.existsAsFile() ? U(u8"ファイルが見つかりません") + " · " + file.getFullPathName()
-             : file.getFileExtension().substring(1).toUpperCase() + " · " + juce::String(proc.numRegions()) + U(u8" 個の音");
+             : (file.hasFileExtension("dspreset") ? juce::String("DecentSampler") : file.getFileExtension().substring(1).toUpperCase()) + " · " + juce::String(proc.numRegions()) + U(u8" 個の音");
     const bool fav = file != juce::File() && libraryPanel.library.isFavorite(file);
     starButton.setEnabled(file != juce::File());
     prevButton.setEnabled(file.existsAsFile());
