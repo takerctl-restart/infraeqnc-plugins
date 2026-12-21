@@ -5,6 +5,7 @@
 #include "infraeqnc/InfraeqncLookAndFeel.h"
 #include "infraeqnc/ValueEntry.h"
 #include "Library.h"
+#include "TuningPanel.h"
 
 // JUCE's keyboard with plain black keys (its own draws them light grey on top)
 class Keyboard : public juce::MidiKeyboardComponent
@@ -120,6 +121,7 @@ private:
     juce::TextButton presetButton;
     juce::ArrowButton prevButton { "Previous", 0.5f, ix::colour::dim }, nextButton { "Next", 0.0f, ix::colour::dim };
     LibraryPanel libraryPanel;
+    TuningPanel tuningPanel;
     TabBar tabs;
     std::vector<std::unique_ptr<Knob>> knobs;   // Voice: Voices, Transpose, Velocity; Output: Pan, Width, Output
     std::unique_ptr<juce::FileChooser> chooser;

@@ -304,6 +304,64 @@ int main()
               "Key band: keyswitches c1-e1, keys 60-72 and a5 play (" + juce::String(playing) + " keys)");
         root.deleteRecursively();
     }
+    {
+        // Tuning: Scale (A moved), EDO and Scala from the root key, A4, the saved state, and Chord (a new note
+        // just against the lowest held one; a sounding note keeps its pitch when the reference moves)
+        auto tuned = [](tuning::Settings t, int key) {
+            auto p = make();
+            p->setTuning(t);
+            return frequency(play(*p, { juce::MidiMessage::noteOn(1, key, (juce::uint8) 100) }), 0);
+        };
+        tuning::Settings sA;
+        sA.cents[9] = 20.0;
+        tuning::Settings s19;
+        s19.mode = tuning::edo;
+        s19.steps = 19;
+        tuning::Settings fifth;
+        fifth.mode = tuning::scala;
+        fifth.scl = "! fifths\nTwo steps\n 2\n!\n 3/2\n 2/1\n";
+        tuning::Settings a442;
+        a442.a4 = 442.0;
+        const double fA = tuned(sA, 69), f19 = tuned(s19, 69), f5 = tuned(fifth, 61), f442 = tuned(a442, 69);
+        const double want19 = 440.0 * std::pow(2.0, (-900.0 + 9 * 1200.0 / 19) / 1200.0);
+        const double want5 = 440.0 * std::pow(2.0, (-900.0 + 701.955) / 1200.0);
+        check(std::abs(fA - 445.1) < 1.0 && std::abs(f19 - want19) < 1.0 && std::abs(f5 - want5) < 1.0 && std::abs(f442 - 442.0) < 1.0,
+              juce::String::formatted("Tuning: A +20 cents %.1f Hz, 19-EDO key 69 %.1f Hz (%.1f), "
+                                      "Scala 3/2 on the key over C4 %.1f Hz (%.1f), A4 442: %.1f Hz", fA, f19, want19, f5, want5, f442));
+
+        auto p = make();
+        p->setTuning(s19);
+        juce::MemoryBlock saved;
+        p->getStateInformation(saved);
+        SamplerProcessor q;
+        q.setStateInformation(saved.getData(), (int) saved.getSize());
+        const auto parsed = tuning::parseScl(tuning::writeScl("x", { 100.0, 702.0, 1200.0 }));
+        check(q.getTuning().mode == tuning::edo && q.getTuning().steps == 19 && parsed.ok() && parsed.degrees.size() == 3
+                  && std::abs(parsed.stepCents(-1) - (-498.0)) < 1e-6 && std::abs(parsed.stepCents(-2) - (-1100.0)) < 1e-6,
+              "Tuning state and .scl: 19-EDO opens again; a written .scl reads back");
+
+        // Chord: C4 alone (equal), E4 over it (5/4), C5 over it (2/1, the reference moves); C4 and C5 let go:
+        // E4 keeps sounding at 5/4 of C4
+        tuning::Settings chord;
+        chord.mode = tuning::chord;
+        auto c = make();
+        c->setTuning(chord);
+        juce::AudioBuffer<float> buf(2, 512);
+        auto block = [&](std::vector<juce::MidiMessage> events) {
+            juce::MidiBuffer midi;
+            for (auto& m : events)
+                midi.addEvent(m, 0);
+            c->processBlock(buf, midi);
+        };
+        block({ juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100) });
+        block({ juce::MidiMessage::noteOn(1, 64, (juce::uint8) 100) });
+        block({ juce::MidiMessage::noteOn(1, 72, (juce::uint8) 100) });
+        block({ juce::MidiMessage::noteOff(1, 60), juce::MidiMessage::noteOff(1, 72) });
+        const double third = frequency(play(*c, {}), 0);
+        const double want3 = 440.0 * std::pow(2.0, -9.0 / 12.0) * 1.25;
+        check(std::abs(third - want3) < 0.5,
+              juce::String::formatted("Chord: E4 over C4 at %.2f Hz (5/4 = %.2f, equal 329.63), unmoved by the C5 after it", third, want3));
+    }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;
 }

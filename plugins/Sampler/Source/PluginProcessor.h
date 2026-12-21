@@ -5,6 +5,7 @@
 #include <sfizz.hpp>
 #include "SoundFont.h"
 #include "KeyMap.h"
+#include "Tuning.h"
 #include <array>
 #include <atomic>
 #include <mutex>
@@ -60,6 +61,9 @@ public:
     int currentPresetIndex() const;
     // What each key does in the loaded instrument (message thread)
     const keymap::Keys& keyMap() const { return keys; }
+    // How the keys are tuned (message thread); kept in the saved state
+    const tuning::Settings& getTuning() const { return tuningSettings; }
+    void setTuning(const tuning::Settings&);
     // A program change received from MIDI is loaded on the message thread; this does it now if one waits
     void applyPendingProgram();
     juce::File instrumentFile() const { return juce::File(state.state.getProperty(kFileProperty).toString()); }
@@ -87,6 +91,12 @@ private:
     int bankSelect = 0;              // audio thread: the bank chosen by MIDI controllers 0 and 32
     std::atomic<int> pendingProgram { -1 };   // bank * 128 + program from MIDI, waiting for the message thread
     std::vector<sf2::Preset> presets;
+    void applyTuning();              // gives sfizz the tuning (message thread)
+    tuning::Settings tuningSettings;
+    // Chord: read by the audio thread
+    std::atomic<bool> chordMode { false }, chordSeventh { false };
+    std::atomic<double> a4Shift { 0.0 };   // cents
+    std::array<double, 128> heldCents {};  // audio thread: the pitch each held key started with (cents above key 0), or -1
     keymap::Keys keys {};
     double rate = 48000.0;
     int maxBlock = 512;

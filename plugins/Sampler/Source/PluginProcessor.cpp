@@ -34,6 +34,7 @@ SamplerProcessor::SamplerProcessor()
       state(*this, nullptr, "Sampler", createLayout())
 {
     sounding.fill(-1);
+    heldCents.fill(-1.0);
     state.addParameterListener(ParamId::voices, this);
     synth.setNumVoices((int) value(ParamId::voices));
 }
@@ -118,6 +119,29 @@ void SamplerProcessor::reset()
     std::lock_guard<std::mutex> lock(synthLock);
     synth.allSoundOff();
     sounding.fill(-1);
+    heldCents.fill(-1.0);
+}
+
+void SamplerProcessor::setTuning(const tuning::Settings& t)
+{
+    tuningSettings = t;
+    auto old = state.state.getChildWithName(t.toTree().getType());
+    if (old.isValid())
+        state.state.removeChild(old, nullptr);
+    state.state.appendChild(t.toTree(), nullptr);
+    applyTuning();
+}
+
+void SamplerProcessor::applyTuning()
+{
+    const auto& t = tuningSettings;
+    std::lock_guard<std::mutex> lock(synthLock);
+    synth.loadScalaString(t.sclText().toStdString());
+    synth.setScalaRootKey(t.rootKey());
+    synth.setTuningFrequency((float) t.key69Frequency());
+    a4Shift = 1200.0 * std::log2(t.a4 / 440.0);
+    chordSeventh = t.harmonicSeventh;
+    chordMode = t.mode == tuning::chord;
 }
 
 bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int program)
@@ -146,8 +170,10 @@ bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int prog
         ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
         regions.store(ok ? synth.getNumRegions() : 0);
         sounding.fill(-1);
+        heldCents.fill(-1.0);
     }
     keys = ok ? keymap::scan(play) : keymap::Keys {};
+    applyTuning(); // a new instrument starts from sfizz's own tuning
     // A file that is missing now keeps its path (and preset), so the project finds it again once the file is back
     state.state.setProperty(kFileProperty, file.getFullPathName(), nullptr);
     if (!presets.empty())
@@ -197,15 +223,34 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
             // A note keeps the key it started on, so it stops even if Transpose moved meanwhile
             const int in = msg.getNoteNumber(), key = juce::jlimit(0, 127, in + transpose);
             if (sounding[(size_t) in] >= 0)
+            {
                 synth.hdNoteOff(at, sounding[(size_t) in], 0.0f);
+                heldCents[(size_t) sounding[(size_t) in]] = -1.0;
+            }
             sounding[(size_t) in] = key;
+            if (chordMode)
+            {
+                // Tuned justly against the lowest note held, as that note sounds; alone, equal temperament.
+                // sfizz fixes a note's pitch when it starts, so moving the reference here leaves the others alone.
+                int low = -1;
+                for (int k = 0; k < 128 && low < 0; ++k)
+                    if (heldCents[(size_t) k] >= 0.0)
+                        low = k;
+                const double target = low < 0 ? 100.0 * key + a4Shift.load()
+                                              : heldCents[(size_t) low] + tuning::justInterval(key - low, chordSeventh);
+                heldCents[(size_t) key] = target;
+                synth.setTuningFrequency((float) (440.0 * std::pow(2.0, (target - 100.0 * key) / 1200.0)));
+            }
             synth.hdNoteOn(at, key, 1.0f - sense * (1.0f - msg.getFloatVelocity()));
         }
         else if (msg.isNoteOff())
         {
             const int in = msg.getNoteNumber();
             if (sounding[(size_t) in] >= 0)
+            {
                 synth.hdNoteOff(at, sounding[(size_t) in], msg.getFloatVelocity());
+                heldCents[(size_t) sounding[(size_t) in]] = -1.0;
+            }
             sounding[(size_t) in] = -1;
         }
         else if (msg.isController())
@@ -230,6 +275,7 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         {
             synth.allSoundOff();
             sounding.fill(-1);
+            heldCents.fill(-1.0);
         }
     }
 
@@ -263,6 +309,7 @@ void SamplerProcessor::getStateInformation(juce::MemoryBlock& destData)
 void SamplerProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     ix::restoreState(state, data, sizeInBytes);
+    setTuning(tuning::Settings::fromTree(state.state.getChildWithName("Tuning")));
     const auto file = instrumentFile();
     if (file != juce::File())
         loadInstrument(file, state.state.getProperty(kBankProperty, -1), state.state.getProperty(kProgramProperty, -1));

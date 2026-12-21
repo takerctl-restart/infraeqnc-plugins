@@ -345,7 +345,7 @@ juce::String LibraryPanel::getTooltipForRow(int row)
 
 SamplerEditor::SamplerEditor(SamplerProcessor& p)
     : AudioProcessorEditor(&p), proc(p), keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
-      libraryPanel([this](const juce::File& f) { open(f); }),
+      libraryPanel([this](const juce::File& f) { open(f); }), tuningPanel(p),
       tabs(juce::StringArray(kTabNames, 3), juce::StringArray(kTabTips, 3))
 {
     setLookAndFeel(&lnf);
@@ -387,6 +387,7 @@ SamplerEditor::SamplerEditor(SamplerProcessor& p)
     for (juce::Component* c : { (juce::Component*) &starButton, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
         addAndMakeVisible(c);
     addChildComponent(libraryPanel);
+    addChildComponent(tuningPanel);
 
     tabs.onChange = [this](int i) { showTab(i); };
     addAndMakeVisible(tabs);
@@ -434,6 +435,9 @@ void SamplerEditor::showTab(int index)
     if (index == 2)
         libraryPanel.refresh(proc.instrumentFile()); // another window may have changed the library
     libraryPanel.setVisible(index == 2);
+    if (index == 1)
+        tuningPanel.refresh(); // a saved .scl may have been added meanwhile
+    tuningPanel.setVisible(index == 1);
     repaint();
 }
 
@@ -602,6 +606,7 @@ void SamplerEditor::resized()
     keyBand = area.removeFromBottom(10).removeFromBottom(5).withTrimmedBottom(1).withX(keys.getX()).withWidth(keys.getWidth());
     content = area;
     libraryPanel.setBounds(content);
+    tuningPanel.setBounds(content);
 
     // Instrument tab: the card (or the instrument's screen) at the left, the common knobs at the right
     auto right = content.removeFromRight(rightW);
