@@ -26,7 +26,7 @@ inline constexpr const char* doppler = "doppler";
 inline constexpr const char* dopplerAmount = "dopplerAmount";
 inline constexpr const char* earX = "earX";       // where the ear sits: share of the room's width, from the left wall
 inline constexpr const char* earY = "earY";       // ... and of its length, from the back wall
-inline constexpr const char* earMode = "earMode"; // 0 With Ear: the path moves with the ear; 1 In Room: it stays put
+inline constexpr const char* earFollow = "earFollow"; // on: the path moves with the ear; off: it stays in the room
 } // namespace ParamId
 
 class SpacePanProcessor : public juce::AudioProcessor, private juce::AsyncUpdater

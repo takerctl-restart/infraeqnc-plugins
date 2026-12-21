@@ -26,7 +26,7 @@ space::SpatialEngine engine;
 constexpr int kNumParams = 22;
 // path, A azimuth, A distance, B azimuth, B distance, position, then the rest as before, then the ear
 float values[kNumParams] = { 1.0f, -60.0f, 2.0f, 60.0f, 2.0f, 0.5f, 0.5f, 0.6f, kItdBandFullHz, 10.0f, 0.35f, 1.0f, -3.0f, 0.0f, -9.0f, -9.0f, 0.5f, 0.0f, 0.5f,
-                             (float) space::Room::kDefaultEarX, (float) space::Room::kDefaultEarY, 0.0f };
+                             (float) space::Room::kDefaultEarX, (float) space::Room::kDefaultEarY, 1.0f };
 float buf[4][kMaxBlock];
 
 // Same mapping as SpacePanProcessor::processBlock
@@ -54,7 +54,7 @@ space::Params params()
     p.dopplerAmount = values[18];
     p.listenerX = values[19];
     p.listenerY = values[20];
-    p.pathInRoom = values[21] > 0.5f;
+    p.pathInRoom = values[21] < 0.5f; // Follow Ear off
     for (double* db : { &p.directDb, &p.earlyDb, &p.lateDb })
         if (*db <= -47.95)
             *db = -200.0;

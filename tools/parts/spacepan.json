@@ -38,8 +38,9 @@
     { "no": 34, "key": "knob:mix", "name": "Dry/Wet のつまみ", "code": "SpacePanEditor::knobs (mix): slider, label", "note": "" },
     { "no": 35, "key": "knob:dopplerAmount", "name": "Doppler の Amount のつまみ", "code": "SpacePanEditor::knobs (dopplerAmount): slider, label", "note": "Doppler を切ると薄くなります" },
     { "no": 36, "key": "room:line", "name": "A から B への線（橙色、Line の道筋）", "code": "RoomView::Grab::Line, space::pointOnPath", "note": "Path が Line のときだけ出ます" },
-    { "no": 37, "key": "room:centre", "name": "道筋の中心（＋の印）", "code": "RoomView::paint, pathOffset", "note": "In Room のときだけ出ます。Circle の円の中心で、耳が初めにいる場所です" },
-    { "no": 38, "key": "ear:withEar", "name": "With Ear のボタン（音源も耳と一緒に動く）", "code": "SpacePanEditor::earButtons[0]", "note": "" },
-    { "no": 39, "key": "ear:inRoom", "name": "In Room のボタン（音源は部屋に止まる）", "code": "SpacePanEditor::earButtons[1]", "note": "" }
+    { "no": 37, "key": "room:centre", "name": "道筋の中心（＋の印）", "code": "RoomView::paint, pathOffset", "note": "Follow Ear を切ったときだけ出ます。Circle の円の中心で、耳が初めにいる場所です" },
+    { "no": 38, "key": "ear:withEar", "name": "With Ear のボタン（音源も耳と一緒に動く）", "code": "SpacePanEditor::earButtons[0]", "note": "なくなりました（40 番の Follow Ear のスイッチにまとめました）" },
+    { "no": 39, "key": "ear:inRoom", "name": "In Room のボタン（音源は部屋に止まる）", "code": "SpacePanEditor::earButtons[1]", "note": "なくなりました（40 番の Follow Ear のスイッチにまとめました）" },
+    { "no": 40, "key": "ear:follow", "name": "Follow Ear のスイッチ（音源が耳と連動する／しない）", "code": "SpacePanEditor::followButton", "note": "" }
   ]
 }

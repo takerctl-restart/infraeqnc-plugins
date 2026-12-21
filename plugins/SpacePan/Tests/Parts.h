@@ -92,8 +92,7 @@ struct PartMapAccess
         const char* pathNames[3] = { u8"Circle のボタン（耳を中心に回る）", u8"Free のボタン（好きな位置に置く）", u8"Line のボタン（まっすぐ進む）" };
         for (int i = 0; i < 3; ++i)
             comp (ed.pathButtons[i], pathKeys[i], pathNames[i], "SpacePanEditor::pathButtons[" + juce::String (i) + "]");
-        comp (ed.earButtons[0], "ear:withEar", u8"With Ear のボタン（音源も耳と一緒に動く）", "SpacePanEditor::earButtons[0]");
-        comp (ed.earButtons[1], "ear:inRoom", u8"In Room のボタン（音源は部屋に止まる）", "SpacePanEditor::earButtons[1]");
+        comp (ed.followButton, "ear:follow", u8"Follow Ear のスイッチ（音源が耳と連動する／しない）", "SpacePanEditor::followButton");
         comp (ed.snapButton, "snap", u8"Snap のスイッチ（目盛りにそろえる）", "SpacePanEditor::snapButton");
 
         // ---- the knobs at the right

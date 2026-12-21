@@ -196,13 +196,11 @@
       "tip": "部屋の中の、聴く人の位置です"
     },
     {
-      "id": "earMode",
-      "name": "Path With Ear",
-      "type": "choice",
-      "options": [ "With Ear", "In Room" ],
-      "min": 0,
-      "max": 1,
-      "default": 0
+      "id": "earFollow",
+      "name": "Follow Ear",
+      "type": "bool",
+      "default": 1,
+      "tip": "音源を耳と一緒に動かします。オフでは音源が部屋に止まり、耳だけが動きます"
     }
   ],
   "layout": {

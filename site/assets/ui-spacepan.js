@@ -9,7 +9,7 @@
 
 const ROOM_TIP = '耳と音源の位置関係のイメージです';
 const EAR_TIP = '部屋の中の、聴く人の位置です';
-const EAR_MODE_TIPS = ['音源も耳と一緒に動きます。変わるのは部屋の響きだけです', '音源は部屋に止まり、耳だけが動きます'];
+const FOLLOW_TIP = '音源を耳と一緒に動かします。オフでは音源が部屋に止まり、耳だけが動きます';
 const CORNER_TIP = '部屋の大きさを変えます';
 const PATH_TIPS = ['音源を好きな位置に置きます', '耳を中心に、A から B まで回り込みます', 'A から B まで、まっすぐ進みます'];
 const PATH_ORDER = [1, 0, 2]; // buttons in the order shown: Circle, Free, Line
@@ -66,7 +66,7 @@ export function mount(api) {
   el.innerHTML = `${api.header()}<div class="ix-body"><div class="sp-left">
       <div class="sp-room" role="application" tabindex="0" aria-label="部屋の図" title="${ROOM_TIP}"><canvas></canvas></div>
       <div class="sp-under"><div class="sp-paths" role="radiogroup" aria-label="Path"></div>
-        <div class="sp-ears" role="radiogroup" aria-label="Path With Ear"></div>
+        <button class="lamp sp-follow" type="button" aria-pressed="true" title="${FOLLOW_TIP}">Follow Ear</button>
         <button class="lamp sp-snap" type="button" aria-pressed="true" title="${SNAP_TIP}">Snap</button></div>
     </div><div class="sp-sections"></div></div>`;
 
@@ -95,7 +95,7 @@ export function mount(api) {
   const pointA = () => ({ az: v('azimuth'), dist: v('distance') });
   const pointB = () => ({ az: v('bAzimuth'), dist: v('bDistance') });
   const roomNow = () => roomFor(v('roomSize'), v('earX'), v('earY'));
-  const inRoom = () => v('earMode') > 0.5;
+  const inRoom = () => v('earFollow') < 0.5;
   // Metres from the ear to the point the path is drawn around (0 while the path moves with the ear)
   const offset = () => { if (!inRoom()) return { x: 0, y: 0 }; const r = roomNow(); return { x: r.refX - r.listenerX, y: r.refY - r.listenerY }; };
   const toEar = (p) => { const m = toXY(p), o = offset(); return { x: m.x + o.x, y: m.y + o.y }; };
@@ -126,25 +126,12 @@ export function mount(api) {
     if (k) k.style.opacity = mode() === 0 ? '0.45' : '';
     draw();
   }
-  // With Ear / In Room, just left of Snap
-  const earParam = params[indexOf.earMode];
-  const earButtons = [0, 1].map((i) => {
-    const b = document.createElement('button');
-    b.className = 'lamp';
-    b.type = 'button';
-    b.setAttribute('role', 'radio');
-    b.textContent = earParam.options[i];
-    b.title = EAR_MODE_TIPS[i];
-    b.addEventListener('click', () => { set('earMode', i); syncEar(); });
-    el.querySelector('.sp-ears').append(b);
-    return b;
-  });
+  // Follow Ear, just left of Snap: on, the path moves with the ear; off, it stays in the room
+  const followBtn = el.querySelector('.sp-follow');
+  // setValue directly: set() clamps to min and max, which a switch does not have
+  followBtn.addEventListener('click', () => { setValue(indexOf.earFollow, v('earFollow') > 0.5 ? 0 : 1); syncEar(); });
   function syncEar() {
-    earButtons.forEach((b, i) => {
-      const on = Math.round(v('earMode')) === i;
-      b.setAttribute('aria-pressed', String(on));
-      b.setAttribute('aria-checked', String(on));
-    });
+    followBtn.setAttribute('aria-pressed', String(v('earFollow') > 0.5));
     draw();
   }
   let snap = true; // on until turned off, as in the VST3

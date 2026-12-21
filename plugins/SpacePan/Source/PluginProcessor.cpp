@@ -76,8 +76,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLay
     const NormalisableRange<float> ear((float) space::Room::kMinEar, (float) space::Room::kMaxEar, 0.001f);
     layout.add(std::make_unique<P>(ParameterID { ParamId::earX, 1 }, "Ear Left-Right", ear, (float) space::Room::kDefaultEarX, percent()));
     layout.add(std::make_unique<P>(ParameterID { ParamId::earY, 1 }, "Ear Front-Back", ear, (float) space::Room::kDefaultEarY, percent()));
-    layout.add(std::make_unique<AudioParameterChoice>(ParameterID { ParamId::earMode, 1 }, "Path With Ear",
-                                                      StringArray { "With Ear", "In Room" }, 0));
+    layout.add(std::make_unique<AudioParameterBool>(ParameterID { ParamId::earFollow, 1 }, "Follow Ear", true));
     return layout;
 }
 
@@ -112,7 +111,7 @@ space::Params SpacePanProcessor::readParams() const
     p.dopplerAmount = value(ParamId::dopplerAmount);
     p.listenerX = value(ParamId::earX);
     p.listenerY = value(ParamId::earY);
-    p.pathInRoom = value(ParamId::earMode) > 0.5f;
+    p.pathInRoom = value(ParamId::earFollow) < 0.5f;
     // The bottom of the level range mutes the layer.
     for (double* db : { &p.directDb, &p.earlyDb, &p.lateDb })
         if (*db <= -47.95)

@@ -58,7 +58,7 @@ private:
 
     friend struct PartMapAccess; // the snapshot tool's part map (Tests/Parts.h) reads the layout
     SpacePanProcessor& proc;
-    juce::RangedAudioParameter *aAz, *aDist, *bAz, *bDist, *position, *roomSize, *earX, *earY, *earMode;
+    juce::RangedAudioParameter *aAz, *aDist, *bAz, *bDist, *position, *roomSize, *earX, *earY, *earFollow;
     Grab grab = Grab::None;
     Frame frozen;                          // the frame stays put while dragging
     juce::Point<double> downAt;            // metres
@@ -95,8 +95,8 @@ private:
     std::vector<juce::Rectangle<int>> sectionTitles;
     juce::ToggleButton pathButtons[3];
     std::unique_ptr<juce::ParameterAttachment> pathAtt;
-    juce::ToggleButton earButtons[2];                  // With Ear, In Room
-    std::unique_ptr<juce::ParameterAttachment> earAtt;
+    juce::ToggleButton followButton { "Follow Ear" };  // on: the path moves with the ear; off: it stays in the room
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> followAtt;
     juce::ToggleButton snapButton { "Snap" };
     juce::ToggleButton dopplerButton { "Doppler" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dopplerAtt;

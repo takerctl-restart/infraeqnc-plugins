@@ -1,7 +1,7 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
 // Usage: SpacePanShot <outDir> <ClassID> [path]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
-// path: 0 Free, 1 Circle (default), 2 Line, to look at each shape; then earX earY (0.05..0.95) and earMode (0 or 1)
-//        SpacePanShot --parts <tools/parts/spacepan.json> <outDir> [path [earX earY earMode]]
+// path: 0 Free, 1 Circle (default), 2 Line, to look at each shape; then earX earY (0.05..0.95) and Follow Ear (1 on, 0 off)
+//        SpacePanShot --parts <tools/parts/spacepan.json> <outDir> [path [earX earY follow]]
 //                     -> spacepan-parts.png and spacepan-parts.md, the numbered parts (Tests/Parts.h)
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -13,7 +13,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     const bool partsMode = juce::String (argv[1]) == "--parts";
     if (partsMode && argc < 4) { std::puts ("usage: SpacePanShot --parts <registry.json> <outDir> [path]"); return 1; }
-    if (partsMode) // drop the registry from the list, so the rest reads as usual: <outDir> <registry> [path [earX earY earMode]]
+    if (partsMode) // drop the registry from the list, so the rest reads as usual: <outDir> <registry> [path [earX earY follow]]
     {
         argv[1] = argv[3];
         for (int i = 3; i + 1 < argc; ++i)
@@ -29,9 +29,9 @@ int main (int argc, char** argv)
     if (auto* p = proc.state.getParameter ("position")) p->setValueNotifyingHost (0.3f);
     if (argc > 3)
         if (auto* p = proc.state.getParameter ("path")) p->setValueNotifyingHost (p->convertTo0to1 ((float) std::atoi (argv[3])));
-    if (argc > 6) // ... [path] [earX earY earMode]: the ear somewhere else, to look at it
+    if (argc > 6) // ... [path] [earX earY follow]: the ear somewhere else, to look at it
         for (int i = 0; i < 3; ++i)
-            if (auto* p = proc.state.getParameter (i == 0 ? "earX" : i == 1 ? "earY" : "earMode"))
+            if (auto* p = proc.state.getParameter (i == 0 ? "earX" : i == 1 ? "earY" : "earFollow"))
                 p->setValueNotifyingHost (p->convertTo0to1 ((float) std::atof (argv[4 + i])));
 
     const double fs = 48000.0;

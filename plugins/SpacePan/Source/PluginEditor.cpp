@@ -30,9 +30,7 @@ const std::vector<KnobSpec> kSections[kNumSections] = {
 const char* kRoomTip = u8"耳と音源の位置関係のイメージです";
 const char* kCornerTip = u8"部屋の大きさを変えます";
 const char* kEarTip = u8"部屋の中の、聴く人の位置です";
-const char* kEarModeNames[2] = { "With Ear", "In Room" };
-const char* kEarModeTips[2] = { u8"音源も耳と一緒に動きます。変わるのは部屋の響きだけです",
-                                u8"音源は部屋に止まり、耳だけが動きます" };
+const char* kFollowTip = u8"音源を耳と一緒に動かします。オフでは音源が部屋に止まり、耳だけが動きます";
 const char* kPathNames[3] = { "Free", "Circle", "Line" };
 const char* kPathTips[3] = { u8"音源を好きな位置に置きます",
                              u8"耳を中心に、A から B まで回り込みます",
@@ -69,7 +67,7 @@ RoomView::RoomView(SpacePanProcessor& p)
       aAz(p.state.getParameter(ParamId::azimuth)), aDist(p.state.getParameter(ParamId::distance)),
       bAz(p.state.getParameter(ParamId::bAzimuth)), bDist(p.state.getParameter(ParamId::bDistance)),
       position(p.state.getParameter(ParamId::position)), roomSize(p.state.getParameter(ParamId::roomSize)),
-      earX(p.state.getParameter(ParamId::earX)), earY(p.state.getParameter(ParamId::earY)), earMode(p.state.getParameter(ParamId::earMode))
+      earX(p.state.getParameter(ParamId::earX)), earY(p.state.getParameter(ParamId::earY)), earFollow(p.state.getParameter(ParamId::earFollow))
 {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
     startTimerHz(30);
@@ -88,7 +86,7 @@ space::Room RoomView::room() const
     return space::Room::fromSize(roomSize->convertFrom0to1(roomSize->getValue()), earX->convertFrom0to1(earX->getValue()),
                                  earY->convertFrom0to1(earY->getValue()));
 }
-bool RoomView::pathInRoom() const { return earMode->getValue() > 0.5f; }
+bool RoomView::pathInRoom() const { return earFollow->getValue() < 0.5f; }
 juce::Point<double> RoomView::pathOffset() const
 {
     if (!pathInRoom())
@@ -547,21 +545,10 @@ SpacePanEditor::SpacePanEditor(SpacePanProcessor& p) : AudioProcessorEditor(&p),
                                                           [this](float v) { pathChanged(juce::roundToInt(v)); });
     pathAtt->sendInitialUpdate();
 
-    for (int i = 0; i < 2; ++i)
-    {
-        auto& b = earButtons[i];
-        b.setButtonText(kEarModeNames[i]);
-        b.setTooltip(U(kEarModeTips[i]));
-        b.setRadioGroupId(2);
-        b.onClick = [this, i] { if (earAtt != nullptr) earAtt->setValueAsCompleteGesture((float) i); };
-        addAndMakeVisible(b);
-    }
-    earAtt = std::make_unique<juce::ParameterAttachment>(*proc.state.getParameter(ParamId::earMode), [this](float v) {
-        for (int i = 0; i < 2; ++i)
-            earButtons[i].setToggleState(juce::roundToInt(v) == i, juce::dontSendNotification);
-        roomView.repaint();
-    });
-    earAtt->sendInitialUpdate();
+    followButton.setTooltip(U(kFollowTip));
+    addAndMakeVisible(followButton);
+    followAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.state, ParamId::earFollow, followButton);
+    followButton.onStateChange = [this] { roomView.repaint(); };
 
     snapButton.setTooltip(U(u8"点を背景の目盛りにそろえます"));
     snapButton.setToggleState((bool) proc.state.state.getProperty(kSnapProperty, true), juce::dontSendNotification); // on until turned off
@@ -624,8 +611,7 @@ void SpacePanEditor::resized()
         b.setBounds(under.removeFromLeft(96));
     snapButton.setBounds(under.removeFromRight(80));
     under.removeFromRight(4);
-    earButtons[1].setBounds(under.removeFromRight(92));  // the switch for the ear's path sits just left of Snap
-    earButtons[0].setBounds(under.removeFromRight(92));
+    followButton.setBounds(under.removeFromRight(120)); // the switch for the ear's path sits just left of Snap
 
     area.removeFromLeft(gap);
     rightX = area.getX();
