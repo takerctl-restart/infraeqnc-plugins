@@ -8,6 +8,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout SamplerProcessor::createLayo
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
+    auto percent = [] { return AudioParameterFloatAttributes().withLabel("%").withStringFromValueFunction(
+                            [](float v, int) { return String(roundToInt(v * 100.0f)) + " %"; }); };
+    layout.add(std::make_unique<AudioParameterInt>(ParameterID { ParamId::voices, 1 }, "Voices", 1, 256, 64));
+    layout.add(std::make_unique<AudioParameterInt>(ParameterID { ParamId::transpose, 1 }, "Transpose", -24, 24, 0,
+        AudioParameterIntAttributes().withStringFromValueFunction([](int v, int) { return (v > 0 ? "+" : "") + String(v); })));
+    layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::velocity, 1 }, "Velocity",
+                                                     NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f, percent()));
+    layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::pan, 1 }, "Pan",
+        NormalisableRange<float>(-1.0f, 1.0f, 0.01f), 0.0f, AudioParameterFloatAttributes().withStringFromValueFunction(
+            [](float v, int) { const int p = roundToInt(v * 100.0f); return p == 0 ? String("C") : p < 0 ? "L" + String(-p) : "R" + String(p); })));
+    layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::width, 1 }, "Width",
+                                                     NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f, percent()));
     layout.add(std::make_unique<AudioParameterFloat>(
         ParameterID { ParamId::output, 1 }, "Output", NormalisableRange<float>(-48.0f, 12.0f, 0.1f), 0.0f,
         AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction(
@@ -19,6 +31,17 @@ SamplerProcessor::SamplerProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this, nullptr, "Sampler", createLayout())
 {
+    sounding.fill(-1);
+    state.addParameterListener(ParamId::voices, this);
+    synth.setNumVoices((int) value(ParamId::voices));
+}
+
+void SamplerProcessor::parameterChanged(const juce::String&, float) { triggerAsyncUpdate(); }
+
+void SamplerProcessor::handleAsyncUpdate()
+{
+    std::lock_guard<std::mutex> lock(synthLock);
+    synth.setNumVoices((int) value(ParamId::voices));
 }
 
 bool SamplerProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -34,12 +57,18 @@ void SamplerProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     synth.setSampleRate((float) sampleRate);
     synth.setSamplesPerBlock(maxBlock);
     keyboardState.reset();
+    for (auto* s : { &panSm, &widthSm, &gainSm })
+        s->reset(sampleRate, 0.02);
+    panSm.setCurrentAndTargetValue(value(ParamId::pan));
+    widthSm.setCurrentAndTargetValue(value(ParamId::width));
+    gainSm.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(value(ParamId::output), -48.0f));
 }
 
 void SamplerProcessor::reset()
 {
     std::lock_guard<std::mutex> lock(synthLock);
     synth.allSoundOff();
+    sounding.fill(-1);
 }
 
 bool SamplerProcessor::loadInstrument(const juce::File& file)
@@ -69,14 +98,28 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     if (!lock.owns_lock())
         return;
 
+    const int transpose = (int) value(ParamId::transpose);
+    const float sense = value(ParamId::velocity);
     for (const auto m : midi)
     {
         const auto& msg = m.getMessage();
         const int at = juce::jlimit(0, n - 1, m.samplePosition);
         if (msg.isNoteOn())
-            synth.hdNoteOn(at, msg.getNoteNumber(), msg.getFloatVelocity());
+        {
+            // A note keeps the key it started on, so it stops even if Transpose moved meanwhile
+            const int in = msg.getNoteNumber(), key = juce::jlimit(0, 127, in + transpose);
+            if (sounding[(size_t) in] >= 0)
+                synth.hdNoteOff(at, sounding[(size_t) in], 0.0f);
+            sounding[(size_t) in] = key;
+            synth.hdNoteOn(at, key, 1.0f - sense * (1.0f - msg.getFloatVelocity()));
+        }
         else if (msg.isNoteOff())
-            synth.hdNoteOff(at, msg.getNoteNumber(), msg.getFloatVelocity());
+        {
+            const int in = msg.getNoteNumber();
+            if (sounding[(size_t) in] >= 0)
+                synth.hdNoteOff(at, sounding[(size_t) in], msg.getFloatVelocity());
+            sounding[(size_t) in] = -1;
+        }
         else if (msg.isController())
             synth.cc(at, msg.getControllerNumber(), msg.getControllerValue());
         else if (msg.isPitchWheel())
@@ -84,7 +127,10 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         else if (msg.isChannelPressure())
             synth.channelAftertouch(at, msg.getChannelPressureValue());
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        {
             synth.allSoundOff();
+            sounding.fill(-1);
+        }
     }
 
     // sfizz renders up to its block size at a time
@@ -95,8 +141,17 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         float* part[2] = { out[0] + pos, out[1] + pos };
         synth.renderBlock(part, (size_t) len, 1);
     }
-    const float gain = juce::Decibels::decibelsToGain(state.getRawParameterValue(ParamId::output)->load(), -48.0f);
-    buffer.applyGain(gain);
+    // Width narrows the two sides towards their middle; Pan then turns one side down (a balance)
+    panSm.setTargetValue(value(ParamId::pan));
+    widthSm.setTargetValue(value(ParamId::width));
+    gainSm.setTargetValue(juce::Decibels::decibelsToGain(value(ParamId::output), -48.0f));
+    for (int i = 0; i < n; ++i)
+    {
+        const float w = widthSm.getNextValue(), p = panSm.getNextValue(), g = gainSm.getNextValue();
+        const float mid = 0.5f * (out[0][i] + out[1][i]), side = 0.5f * (out[0][i] - out[1][i]) * w;
+        out[0][i] = (mid + side) * g * std::min(1.0f, 1.0f - p);
+        out[1][i] = (mid - side) * g * std::min(1.0f, 1.0f + p);
+    }
 }
 
 void SamplerProcessor::getStateInformation(juce::MemoryBlock& destData)

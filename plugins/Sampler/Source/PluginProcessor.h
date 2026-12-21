@@ -3,16 +3,23 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <sfizz.hpp>
+#include <array>
 #include <atomic>
 #include <mutex>
 
 namespace ParamId {
-inline constexpr const char* output = "output";   // dB
+inline constexpr const char* voices = "voices";       // how many notes may sound at once
+inline constexpr const char* transpose = "transpose"; // semitones added to every note
+inline constexpr const char* velocity = "velocity";   // 0..1: how much the playing strength counts (0 = all at full)
+inline constexpr const char* pan = "pan";             // -1 left .. 1 right
+inline constexpr const char* width = "width";         // 0..1: 0 = both sides the same
+inline constexpr const char* output = "output";       // dB
 } // namespace ParamId
 
 // Plays an instrument through sfizz. The instrument is a file the user picked; its path is kept in the
 // saved state (not the samples), so a project opens with the same instrument as long as the file is there.
-class SamplerProcessor : public juce::AudioProcessor
+class SamplerProcessor : public juce::AudioProcessor, private juce::AsyncUpdater,
+                         private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     SamplerProcessor();
@@ -53,8 +60,14 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    float value(const char* id) const { return state.getRawParameterValue(id)->load(); }
+    // Voices change sfizz's allocations, so they are set on the message thread
+    void parameterChanged(const juce::String& id, float) override;
+    void handleAsyncUpdate() override;
 
     sfz::Sfizz synth;
+    std::array<int, 128> sounding {};   // the note each incoming note started (Transpose may move while it is held)
+    juce::SmoothedValue<float> panSm, widthSm, gainSm;
     std::mutex synthLock;            // loading replaces the instrument while the audio thread may render
     std::atomic<int> regions { 0 };
     double rate = 48000.0;
