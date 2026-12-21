@@ -98,6 +98,14 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     if (!lock.owns_lock())
         return;
 
+    // Rendering offline (a bounce), sfizz waits for the parts of the samples it reads from disk in the background
+    // instead of leaving gaps; playing live it must not wait
+    if (isNonRealtime() != freewheeling)
+    {
+        freewheeling = isNonRealtime();
+        freewheeling ? synth.enableFreeWheeling() : synth.disableFreeWheeling();
+    }
+
     const int transpose = (int) value(ParamId::transpose);
     const float sense = value(ParamId::velocity);
     for (const auto m : midi)

@@ -70,6 +70,7 @@ private:
     juce::SmoothedValue<float> panSm, widthSm, gainSm;
     std::mutex synthLock;            // loading replaces the instrument while the audio thread may render
     std::atomic<int> regions { 0 };
+    bool freewheeling = false;       // audio thread only
     double rate = 48000.0;
     int maxBlock = 512;
 

@@ -1,6 +1,7 @@
 // The sampler's own controls around sfizz: Transpose, Velocity, Pan and Width, with the looped 440 Hz sine of
 // Tests/HostSetup.cpp as the instrument.
 #include "../Source/PluginProcessor.h"
+#include "../Source/Library.h"
 #include <cstdio>
 
 void hostTestSetup(juce::AudioProcessor&);
@@ -106,6 +107,48 @@ int main()
         check(right.getMagnitude(0, 24000, 24000) < 1e-6f && right.getMagnitude(1, 24000, 24000) > 0.01f && diff < 1e-6f,
               juce::String::formatted("Pan R100: left %.1e, right %.3f; Width 0 %%: sides differ by %.1e",
                                       right.getMagnitude(0, 24000, 24000), right.getMagnitude(1, 24000, 24000), diff));
+    }
+    {
+        // The library: kept under APPDATA as the environment gives it; favorites, Recent (newest first, once
+        // each, at most maxRecent), folders, and the step to the next instrument in a folder
+        const auto appData = juce::SystemStats::getEnvironmentVariable("APPDATA", {});
+        check(appData.isEmpty() || Library::defaultDir() == juce::File(appData).getChildFile("infraeqnc/Sampler"),
+              "Library: kept in " + Library::defaultDir().getFullPathName());
+
+        const auto root = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
+                                         juce::File::tempDirectory).getFullPathName())).getChildFile("SamplerLibraryTest");
+        root.deleteRecursively();
+        const auto kit = root.getChildFile("kit");
+        kit.getChildFile("deep").createDirectory();
+        for (auto name : { "b.sfz", "a.sfz", "c.sfz", "deep/d.sfz" })
+            kit.getChildFile(name).replaceWithText("<region> sample=x.wav");
+        kit.getChildFile("x.wav").replaceWithText("");
+        {
+            Library lib(root.getChildFile("store"));
+            lib.setFavorite(kit.getChildFile("a.sfz"), true);
+            lib.setFavorite(kit.getChildFile("b.sfz"), true);
+            lib.setFavorite(kit.getChildFile("a.sfz"), false);
+            for (int i = 0; i < Library::maxRecent + 5; ++i)
+                lib.addRecent(root.getChildFile("r" + juce::String(i) + ".sfz"));
+            lib.addRecent(root.getChildFile("r10.sfz"));
+            lib.addFolder(kit);
+            lib.addFolder(kit);
+        }
+        Library again(root.getChildFile("store"));
+        const auto& rec = again.recent();
+        check(again.favorites().size() == 1 && again.isFavorite(kit.getChildFile("b.sfz"))
+                  && rec.size() == Library::maxRecent && rec[0].getFileName() == "r10.sfz" && rec[1].getFileName() == "r34.sfz"
+                  && std::count(rec.begin(), rec.end(), root.getChildFile("r10.sfz")) == 1 && again.folders().size() == 1,
+              "Library: " + juce::String(again.favorites().size()) + " favorite, " + juce::String(rec.size()) + " recent starting "
+                  + rec[0].getFileName() + ", " + rec[1].getFileName() + "; " + juce::String(again.folders().size())
+                  + " folder, after reopening");
+
+        const auto found = Library::instrumentsIn(kit);
+        const auto next = Library::neighbour(kit.getChildFile("c.sfz"), 1), prev = Library::neighbour(kit.getChildFile("a.sfz"), -1);
+        check(found.size() == 4 && found[0].getFileName() == "a.sfz" && next.getFileName() == "a.sfz" && prev.getFileName() == "c.sfz",
+              "Library folder: " + juce::String(found.size()) + " instruments found (with the one inside), after c comes "
+                  + next.getFileName() + ", before a comes " + prev.getFileName());
+        root.deleteRecursively();
     }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;

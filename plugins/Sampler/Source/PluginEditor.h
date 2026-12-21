@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "infraeqnc/InfraeqncLookAndFeel.h"
 #include "infraeqnc/ValueEntry.h"
+#include "Library.h"
 
 // JUCE's keyboard with plain black keys (its own draws them light grey on top)
 class Keyboard : public juce::MidiKeyboardComponent
@@ -35,6 +36,56 @@ private:
     int chosen = 0;
 };
 
+// The star in the instrument bar: filled amber when the loaded instrument is a favorite
+class StarButton : public juce::Button
+{
+public:
+    StarButton() : juce::Button("Favorite") { setClickingTogglesState(false); }
+    void paintButton(juce::Graphics&, bool over, bool down) override;
+    static juce::Path star(juce::Rectangle<float> area);
+};
+
+// The Library tab. At the left: Favorites, Recent and the folders added to the library. At the right: the
+// instruments in the one chosen there; a click opens one, a click on its star makes it a favorite or not.
+class LibraryPanel : public juce::Component, private juce::ListBoxModel
+{
+public:
+    explicit LibraryPanel(std::function<void(const juce::File&)> open);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void refresh(const juce::File& current);   // reads the library file again and marks the loaded instrument
+    Library library;
+
+private:
+    // The left list is a ListBox of its own; its model is this small class
+    struct Sources : juce::ListBoxModel
+    {
+        LibraryPanel& owner;
+        explicit Sources(LibraryPanel& o) : owner(o) {}
+        int getNumRows() override;
+        void paintListBoxItem(int row, juce::Graphics&, int width, int height, bool selected) override;
+        void listBoxItemClicked(int row, const juce::MouseEvent&) override;
+        juce::String getTooltipForRow(int row) override;
+    };
+    int getNumRows() override { return files.size(); }
+    void paintListBoxItem(int row, juce::Graphics&, int width, int height, bool selected) override;
+    void listBoxItemClicked(int row, const juce::MouseEvent&) override;
+    juce::String getTooltipForRow(int row) override;
+    void chooseSource(int index);
+    void addFolder();
+    void fillFiles();
+
+    std::function<void(const juce::File&)> open;
+    Sources sources { *this };
+    juce::ListBox sourceList { "Sources", &sources }, fileList { "Instruments", this };
+    juce::TextButton addButton { "Add Folder" }, removeButton { "Remove" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::Array<juce::File> files;
+    juce::File current;
+    int source = 0;   // 0 Favorites, 1 Recent, 2.. the folders
+    juce::Rectangle<int> sourceTitle, fileTitle;
+};
+
 // The window: the instrument bar at the top, the tabs (Instrument, Tuning, Library) in the middle, and a
 // keyboard across the whole width at the bottom.
 class SamplerEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -55,6 +106,8 @@ private:
     void timerCallback() override;
     void openInstrument();
     void showTab(int index);
+    void open(const juce::File& file);   // loads it, adds it to Recent and shows it
+    void step(int direction);            // the instrument before or after the loaded one in its folder
 
     SamplerProcessor& proc;
     ix::LookAndFeel lnf;
@@ -62,6 +115,9 @@ private:
     ix::ValueEntry valueEntry;
     Keyboard keyboard;
     juce::TextButton openButton { "Open..." };
+    StarButton starButton;
+    juce::ArrowButton prevButton { "Previous", 0.5f, ix::colour::dim }, nextButton { "Next", 0.0f, ix::colour::dim };
+    LibraryPanel libraryPanel;
     TabBar tabs;
     std::vector<std::unique_ptr<Knob>> knobs;   // Voice: Voices, Transpose, Velocity; Output: Pan, Width, Output
     std::unique_ptr<juce::FileChooser> chooser;

@@ -108,10 +108,243 @@ void TabBar::paint(juce::Graphics& g)
     }
 }
 
+// ---------------------------------------------------------------- StarButton
+
+juce::Path StarButton::star(juce::Rectangle<float> area)
+{
+    juce::Path p;
+    const float r = juce::jmin(area.getWidth(), area.getHeight()) * 0.5f;
+    p.addStar(area.getCentre(), 5, r * 0.45f, r, 0.0f);
+    return p;
+}
+
+void StarButton::paintButton(juce::Graphics& g, bool over, bool)
+{
+    const auto p = star(getLocalBounds().toFloat().withSizeKeepingCentre(16.0f, 16.0f));
+    const float alpha = isEnabled() ? 1.0f : 0.35f;
+    if (getToggleState())
+    {
+        g.setColour(ix::colour::lampOn.withMultipliedAlpha(alpha));
+        g.fillPath(p);
+    }
+    else
+    {
+        g.setColour((over ? ix::colour::text : ix::colour::dim).withMultipliedAlpha(alpha));
+        g.strokePath(p, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved));
+    }
+}
+
+// ---------------------------------------------------------------- LibraryPanel
+
+namespace {
+constexpr int libRowH = 26, sourceW = 220, starW = 30;
+const char* kSourceNames[] = { "Favorites", "Recent" };
+}
+
+LibraryPanel::LibraryPanel(std::function<void(const juce::File&)> o) : open(std::move(o))
+{
+    for (auto* l : { &sourceList, &fileList })
+    {
+        l->setRowHeight(libRowH);
+        l->setColour(juce::ListBox::backgroundColourId, ix::colour::display);
+        l->setColour(juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
+        l->getViewport()->setScrollBarThickness(8);
+        addAndMakeVisible(*l);
+    }
+    addButton.setTooltip(U(u8"音源を探す場所として左の一覧に加えます"));
+    removeButton.setTooltip(U(u8"選んでいるフォルダーを一覧から外します。ファイルは消えません"));
+    addButton.onClick = [this] { addFolder(); };
+    removeButton.onClick = [this] {
+        if (source >= 2)
+        {
+            library.removeFolder(library.folders()[source - 2]);
+            source = 0;
+            refresh(current);
+        }
+    };
+    addAndMakeVisible(addButton);
+    addAndMakeVisible(removeButton);
+}
+
+void LibraryPanel::resized()
+{
+    auto r = getLocalBounds();
+    auto left = r.removeFromLeft(sourceW);
+    r.removeFromLeft(16);
+    sourceTitle = left.removeFromTop(22);
+    auto buttons = left.removeFromBottom(26);
+    left.removeFromBottom(6);
+    sourceList.setBounds(left);
+    const int w = (buttons.getWidth() - 4) / 2;
+    addButton.setBounds(buttons.removeFromLeft(w));
+    buttons.removeFromLeft(4);
+    removeButton.setBounds(buttons);
+    fileTitle = r.removeFromTop(22);
+    fileList.setBounds(r);
+}
+
+void LibraryPanel::paint(juce::Graphics& g)
+{
+    g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
+    g.setColour(ix::colour::dim);
+    g.drawText("Library", sourceTitle, juce::Justification::centredLeft);
+    const juce::String title = source < 2 ? juce::String(kSourceNames[source])
+                                          : library.folders()[source - 2].getFullPathName();
+    g.drawText(title, fileTitle, juce::Justification::centredLeft, true);
+    if (files.isEmpty())
+    {
+        // An empty list says what fills it
+        static const char* kEmpty[] = { u8"音源の星を押すとここに並びます",
+                                        u8"開いた音源がここに並びます",
+                                        u8"このフォルダーに開ける音源はありません" };
+        g.setFont(juce::FontOptions("Yu Gothic UI", 13.0f, juce::Font::plain));
+        g.drawText(U(kEmpty[juce::jmin(source, 2)]), fileList.getBounds().reduced(14, 12).removeFromTop(24),
+                   juce::Justification::centredLeft, true);
+    }
+}
+
+void LibraryPanel::refresh(const juce::File& now)
+{
+    current = now;
+    library.load();
+    if (source >= 2 + library.folders().size())
+        source = 0;
+    sourceList.updateContent();
+    sourceList.selectRow(source, true, true);
+    fillFiles();
+}
+
+void LibraryPanel::fillFiles()
+{
+    files = source == 0 ? library.favorites()
+          : source == 1 ? library.recent()
+                        : Library::instrumentsIn(library.folders()[source - 2]);
+    fileList.updateContent();
+    const int i = files.indexOf(current);
+    if (i >= 0)
+        fileList.selectRow(i, true, true);
+    else
+        fileList.deselectAllRows();
+    removeButton.setEnabled(source >= 2);
+    fileList.repaint();
+    repaint();
+}
+
+void LibraryPanel::chooseSource(int index)
+{
+    source = juce::jlimit(0, 1 + library.folders().size(), index);
+    fileList.scrollToEnsureRowIsOnscreen(0);
+    fillFiles();
+}
+
+void LibraryPanel::addFolder()
+{
+    chooser = std::make_unique<juce::FileChooser>("Add a folder", current.getParentDirectory());
+    juce::Component::SafePointer<LibraryPanel> safe(this);
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                         [safe](const juce::FileChooser& fc) {
+                             const auto dir = fc.getResult();
+                             if (safe == nullptr || !dir.isDirectory())
+                                 return;
+                             safe->library.addFolder(dir);
+                             safe->library.load();
+                             safe->source = 2 + safe->library.folders().indexOf(dir);
+                             safe->refresh(safe->current);
+                         });
+}
+
+int LibraryPanel::Sources::getNumRows() { return 2 + owner.library.folders().size(); }
+
+void LibraryPanel::Sources::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected)
+{
+    if (selected)
+    {
+        g.setColour(ix::colour::text);
+        g.fillRect(0, 0, width, height);
+    }
+    g.setColour(selected ? ix::colour::display : ix::colour::text);
+    g.setFont(juce::FontOptions(13.0f));
+    const juce::String name = row < 2 ? juce::String(kSourceNames[row])
+                                      : owner.library.folders()[row - 2].getFileName();
+    g.drawText(name, 10, 0, width - 14, height, juce::Justification::centredLeft, true);
+    if (row == 1)
+    {
+        // Favorites and Recent apart from the folders
+        g.setColour(ix::colour::faceLine);
+        g.fillRect(0, height - 1, width, 1);
+    }
+}
+
+void LibraryPanel::Sources::listBoxItemClicked(int row, const juce::MouseEvent&) { owner.chooseSource(row); }
+
+juce::String LibraryPanel::Sources::getTooltipForRow(int row)
+{
+    if (row >= 2)
+        return owner.library.folders()[row - 2].getFullPathName();
+    return {};
+}
+
+void LibraryPanel::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected)
+{
+    if (!juce::isPositiveAndBelow(row, files.size()))
+        return;
+    const auto& f = files.getReference(row);
+    if (selected)
+    {
+        g.setColour(ix::colour::text);
+        g.fillRect(0, 0, width, height);
+    }
+    const auto ink = selected ? ix::colour::display : ix::colour::text;
+    const auto p = StarButton::star(juce::Rectangle<float>(0.0f, 0.0f, (float) starW, (float) height).withSizeKeepingCentre(13.0f, 13.0f));
+    if (library.isFavorite(f))
+    {
+        g.setColour(ix::colour::lampOn);
+        g.fillPath(p);
+    }
+    else
+    {
+        g.setColour(selected ? ix::colour::display.withAlpha(0.5f) : ix::colour::dim.withAlpha(0.6f));
+        g.strokePath(p, juce::PathStrokeType(1.1f));
+    }
+    auto text = juce::Rectangle<int>(starW, 0, width - starW - 10, height);
+    g.setColour(f.existsAsFile() ? ink : ink.withAlpha(0.45f));
+    g.setFont(juce::FontOptions(13.0f));
+    const auto name = f.getFileNameWithoutExtension();
+    const int nameW = juce::jmin(text.getWidth(), (int) juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), name) + 16);
+    g.drawText(name, text.removeFromLeft(nameW), juce::Justification::centredLeft, true);
+    // Where it is, dimmer: the folder it sits in (the full path is in the row's tip)
+    g.setColour(selected ? ix::colour::display.withAlpha(0.6f) : ix::colour::dim);
+    g.setFont(juce::FontOptions(11.5f));
+    g.drawText(f.getParentDirectory().getFileName(), text, juce::Justification::centredLeft, true);
+}
+
+void LibraryPanel::listBoxItemClicked(int row, const juce::MouseEvent& e)
+{
+    if (!juce::isPositiveAndBelow(row, files.size()))
+        return;
+    const auto f = files[row];
+    if (e.x < starW)
+    {
+        library.setFavorite(f, !library.isFavorite(f));
+        refresh(current);
+        return;
+    }
+    open(f);
+}
+
+juce::String LibraryPanel::getTooltipForRow(int row)
+{
+    if (!juce::isPositiveAndBelow(row, files.size()))
+        return {};
+    return files[row].existsAsFile() ? files[row].getFullPathName()
+                                     : U(u8"ファイルが見つかりません") + "\n" + files[row].getFullPathName();
+}
+
 // ---------------------------------------------------------------- Editor
 
 SamplerEditor::SamplerEditor(SamplerProcessor& p)
     : AudioProcessorEditor(&p), proc(p), keyboard(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
+      libraryPanel([this](const juce::File& f) { open(f); }),
       tabs(juce::StringArray(kTabNames, 3), juce::StringArray(kTabTips, 3))
 {
     setLookAndFeel(&lnf);
@@ -133,6 +366,23 @@ SamplerEditor::SamplerEditor(SamplerProcessor& p)
     openButton.setTooltip(U(u8"鳴らす音源のファイルです"));
     openButton.onClick = [this] { openInstrument(); };
     addAndMakeVisible(openButton);
+
+    starButton.setTooltip(U(u8"お気に入りに入れると Library からすぐ開けます"));
+    starButton.onClick = [this] {
+        const auto f = proc.instrumentFile();
+        if (f == juce::File())
+            return;
+        libraryPanel.library.setFavorite(f, !libraryPanel.library.isFavorite(f));
+        libraryPanel.refresh(f);
+        timerCallback();
+    };
+    prevButton.setTooltip(U(u8"同じフォルダーの前の音源です"));
+    nextButton.setTooltip(U(u8"同じフォルダーの次の音源です"));
+    prevButton.onClick = [this] { step(-1); };
+    nextButton.onClick = [this] { step(1); };
+    for (juce::Component* c : { (juce::Component*) &starButton, (juce::Component*) &prevButton, (juce::Component*) &nextButton })
+        addAndMakeVisible(c);
+    addChildComponent(libraryPanel);
 
     tabs.onChange = [this](int i) { showTab(i); };
     addAndMakeVisible(tabs);
@@ -177,19 +427,36 @@ void SamplerEditor::showTab(int index)
         k->slider.setVisible(instrument);
         k->label.setVisible(instrument);
     }
+    if (index == 2)
+        libraryPanel.refresh(proc.instrumentFile()); // another window may have changed the library
+    libraryPanel.setVisible(index == 2);
     repaint();
 }
 
 void SamplerEditor::openInstrument()
 {
-    chooser = std::make_unique<juce::FileChooser>("Open an instrument", proc.instrumentFile(), "*.sfz");
+    chooser = std::make_unique<juce::FileChooser>("Open an instrument", proc.instrumentFile(), Library::wildcard());
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser& fc) {
                              const auto file = fc.getResult();
                              if (file != juce::File())
-                                 proc.loadInstrument(file);
-                             timerCallback();
+                                 open(file);
                          });
+}
+
+void SamplerEditor::open(const juce::File& file)
+{
+    if (proc.loadInstrument(file))
+        libraryPanel.library.addRecent(file);
+    libraryPanel.refresh(file);
+    timerCallback();
+}
+
+void SamplerEditor::step(int direction)
+{
+    const auto f = Library::neighbour(proc.instrumentFile(), direction);
+    if (f != juce::File() && f != proc.instrumentFile())
+        open(f);
 }
 
 void SamplerEditor::timerCallback()
@@ -200,6 +467,12 @@ void SamplerEditor::timerCallback()
     if (file != juce::File())
         info = !file.existsAsFile() ? U(u8"ファイルが見つかりません") + " · " + file.getFullPathName()
              : file.getFileExtension().substring(1).toUpperCase() + " · " + juce::String(proc.numRegions()) + U(u8" 個の音");
+    const bool fav = file != juce::File() && libraryPanel.library.isFavorite(file);
+    starButton.setEnabled(file != juce::File());
+    prevButton.setEnabled(file.existsAsFile());
+    nextButton.setEnabled(file.existsAsFile());
+    if (starButton.getToggleState() != fav)
+        starButton.setToggleState(fav, juce::dontSendNotification);
     if (name != shownName || info != shownInfo)
     {
         shownName = name;
@@ -217,7 +490,7 @@ void SamplerEditor::paint(juce::Graphics& g)
     // Instrument bar
     g.setColour(display);
     g.fillRoundedRectangle(instrumentBar.toFloat(), ix::corner);
-    auto bar = instrumentBar.reduced(12, 3).withTrimmedRight(100);
+    auto bar = instrumentBar.reduced(12, 3).withTrimmedRight(84 + 3 * 28 + 8);
     g.setColour(ix::colour::text);
     g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
     g.drawText(shownName, bar.removeFromTop(18), juce::Justification::centredLeft, true);
@@ -255,7 +528,13 @@ void SamplerEditor::resized()
     auto area = getLocalBounds().reduced(pad, 0);
     header = area.removeFromTop(40);
     instrumentBar = area.removeFromTop(38);
-    openButton.setBounds(instrumentBar.withLeft(instrumentBar.getRight() - 84).reduced(8, 7));
+    {
+        auto row = instrumentBar;
+        openButton.setBounds(row.removeFromRight(84).reduced(8, 7));
+        nextButton.setBounds(row.removeFromRight(28).withSizeKeepingCentre(12, 12));
+        prevButton.setBounds(row.removeFromRight(28).withSizeKeepingCentre(12, 12));
+        starButton.setBounds(row.removeFromRight(28).withSizeKeepingCentre(24, 24));
+    }
     area.removeFromTop(6);
     tabs.setBounds(area.removeFromTop(30));
     area.removeFromTop(10);
@@ -266,6 +545,7 @@ void SamplerEditor::resized()
     keyboard.setKeyWidth((float) keys.getWidth() / 52.0f); // 52 white keys across the width
     area.removeFromBottom(10);
     content = area;
+    libraryPanel.setBounds(content);
 
     // Instrument tab: the card (or the instrument's screen) at the left, the common knobs at the right
     auto right = content.removeFromRight(rightW);
@@ -286,5 +566,5 @@ void SamplerEditor::resized()
     outputRuleY = right.getY() - 9;
     outputTitle = right.removeFromTop(titleH);
     placeRow(right, kNumVoice, (int) knobs.size() - kNumVoice);
-    content = instrumentCard.getUnion(right.withHeight(instrumentCard.getHeight())); // the whole area under the tabs, for the other tabs
+    content = libraryPanel.getBounds(); // the whole area under the tabs, for the other tabs
 }
