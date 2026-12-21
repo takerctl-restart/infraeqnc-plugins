@@ -649,10 +649,11 @@ export function mount(api) {
         const fieldW = 98, rowH = 30;
         let lx, lw, ly;
         if (wide) {
-          geo.number = [rx, ry, 200, 44];
-          geo.hist = [rx, ry + 50, 200, topH - 10 - ry - 50];
-          place(graph.el, rx + rw - 260, ry, 260, topH - 10 - ry);
-          lx = rx + 214; lw = rw - 214 - 274; ly = ry;
+          // Meters and fields at the left, the curve in the middle, the number and its history at the right
+          geo.number = [rx + rw - 200, ry, 200, 44];
+          geo.hist = [rx + rw - 200, ry + 50, 200, topH - 10 - ry - 50];
+          place(graph.el, rx + rw - 200 - 14 - 260, ry, 260, topH - 10 - ry);
+          lx = rx; lw = rw - 200 - 14 - 260 - 14; ly = ry;
         } else {
           geo.number = [rx, ry, 128, 44];
           geo.hist = [rx, ry + 44, 128, 56];

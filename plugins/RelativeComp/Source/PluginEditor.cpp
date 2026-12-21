@@ -1231,11 +1231,12 @@ void BandColumn::resized()
     juce::Rectangle<int> rows;
     if (wide)
     {
-        auto left = r.removeFromLeft (200);
-        numberArea = left.removeFromTop (44);
-        left.removeFromTop (6);
-        histArea = left;
-        r.removeFromLeft (14);
+        // Meters and fields at the left, the curve in the middle, the number and its history at the right
+        auto right = r.removeFromRight (200);
+        numberArea = right.removeFromTop (44);
+        right.removeFromTop (6);
+        histArea = right;
+        r.removeFromRight (14);
         curve.setBounds (r.removeFromRight (260));
         r.removeFromRight (14);
         rows = r;

@@ -16,6 +16,12 @@ const PRESETS = [
   { name: 'Lead', values: { gain: 42, lead: 8, leadFreq: 2000, width: 0.2, output: -6 } },
 ];
 const PRESET_TIP = '最初から入っているプリセットです';
+// The plugin's preset buttons, shown so the page tells there is a preset library; they do nothing here
+const PRESET_BUTTONS = [
+  ['Save', '今の設定をプリセットとして保存します。プラグインで使えます'],
+  ['Delete', '選んでいる自作のプリセットを消します。プラグインで使えます'],
+  ['Folder', 'プリセットの保存先のフォルダーを開きます。プラグインで使えます'],
+];
 const VIEW_TIP = '白い線は音色、橙色の線はそのうちキャビネットの分、桃色の帯は歪みの量、灰色は出てくる音です';
 const POINT_TIPS = {
   tight: '歪ませる前に低音を削るハイパスです。上げるほど低音が締まります',
@@ -109,6 +115,7 @@ export function mount(api) {
       </div>
       <div class="cd-right">
         <h3 class="sec-title">Presets</h3><div class="cd-presets" role="radiogroup" aria-label="プリセット" title="${PRESET_TIP}"></div>
+        <div class="cd-preset-buttons">${PRESET_BUTTONS.map(([n, t]) => `<button type="button" aria-disabled="true" title="${t}">${n}</button>`).join('')}</div>
         <section class="section"><h3 class="sec-title">Output</h3><div class="knobs"></div></section>
         <div class="cd-cab"><button class="lamp" type="button" aria-pressed="false">Cab</button></div>
       </div></div>`;

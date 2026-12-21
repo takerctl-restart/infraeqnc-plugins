@@ -214,6 +214,10 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 .cd-presets button { border: 0; background: none; color: var(--ix-text); font: inherit; font-size: 13px; text-align: left; padding: 3px 10px; cursor: pointer; }
 .cd-presets button:hover { background: rgba(230, 229, 225, 0.08); }
 .cd-presets button[aria-checked="true"] { background: var(--ix-text); color: var(--ix-display); }
+/* Save, Delete and Folder as in the plugin, in thirds; they do nothing on the page */
+.cd-preset-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+.cd-preset-buttons button { height: 26px; border: 1px solid var(--ix-face-line); border-radius: 2px; background: #3e4146; color: var(--ix-text); font: inherit; font-size: 13px; padding: 0 2px; overflow: hidden; cursor: default; }
+.cd-preset-buttons button:nth-child(2) { color: var(--ix-dim); } /* as in the plugin with a factory preset chosen */
 .cd-presets button:focus-visible { outline: 1px solid rgba(230, 229, 225, 0.5); outline-offset: -1px; }
 .cd-cab { margin-top: auto; border-top: 1px solid var(--ix-face-line); padding-top: 10px; }
 .demo.is-bypassed .cd-body { opacity: 0.45; }
