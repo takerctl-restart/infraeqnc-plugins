@@ -2,14 +2,109 @@
 // instrument comes out and for measuring it. Not built by default.
 //   TuneSamplerRender <instrument> <bank> <program> <out.wav> [note ...]
 // Each note sounds for 1.5 s and is released for 1 s (velocity 100); without notes, C4 E4 G4 C5 one by one and
-// then together. A SoundFont preset is written as SFZ under LOCALAPPDATA first, as in the plugin.
+// then together.
+//   TuneSamplerRender --controls <instrument> [note ...]
+// lists the instrument's controls and, for each, how far the first note moves between its lowest and highest value
+// (as the difference of the two sounds, in dB under the louder; round robins and random opcodes move it too: see the
+// "nothing moved" line). A SoundFont preset is written as SFZ under LOCALAPPDATA first, as in the plugin.
 #include "../Source/PluginProcessor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
 
+static int listControls(int argc, char** argv)
+{
+    constexpr double rate = 48000.0;
+    constexpr int block = 512, blocks = 140;
+    std::vector<int> notes;
+    for (int i = 3; i < argc; ++i)
+        notes.push_back(juce::String(argv[i]).getIntValue());
+    SamplerProcessor p;
+    p.setNonRealtime(true);
+    p.prepareToPlay(rate, block);
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    if (!p.loadInstrument(juce::File(juce::String(argv[2])), 0, 0))
+    {
+        std::puts("could not load the instrument");
+        return 1;
+    }
+    std::printf("%d regions, loaded in %.0f ms, keys:", p.numRegions(), juce::Time::getMillisecondCounterHiRes() - start);
+    const auto& keys = p.keyMap();
+    int firstKey = -1;
+    for (int k = 0; k < 128; ++k)
+        if (keys[(size_t) k] != keymap::none && (k == 0 || keys[(size_t) k - 1] != keys[(size_t) k]))
+        {
+            int e = k;
+            while (e < 127 && keys[(size_t) e + 1] == keys[(size_t) k]) ++e;
+            std::printf(" %s%d-%d", keys[(size_t) k] == keymap::keyswitch ? "switch " : "", k, e);
+            if (firstKey < 0 && keys[(size_t) k] == keymap::plays) firstKey = (k + e) / 2;
+        }
+    std::puts("");
+    if (notes.empty())
+        notes.push_back(std::max(0, firstKey));
+    auto sound = [&] {
+        p.reset();
+        juce::AudioBuffer<float> out(2, blocks * block), buf(2, block);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < blocks; ++b)
+        {
+            midi.clear();
+            if (b == 4)
+                for (int n : notes) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 100), 0);
+            if (b == 100)
+                for (int n : notes) midi.addEvent(juce::MidiMessage::noteOff(1, n), 0);
+            p.processBlock(buf, midi);
+            for (int c = 0; c < 2; ++c)
+                out.copyFrom(c, b * block, buf, c, 0, block);
+        }
+        return out;
+    };
+    auto db = [](float g) { return juce::Decibels::gainToDecibels(g, -120.0f); };
+    auto rms = [](const juce::AudioBuffer<float>& b) { return std::max(b.getRMSLevel(0, 0, b.getNumSamples()), b.getRMSLevel(1, 0, b.getNumSamples())); };
+    auto apart = [&](juce::AudioBuffer<float> a, const juce::AudioBuffer<float>& b) {
+        const float louder = std::max(rms(a), rms(b));
+        for (int c = 0; c < 2; ++c)
+            a.addFrom(c, 0, b, c, 0, a.getNumSamples(), -1.0f);
+        return louder > 0.0f ? db(rms(a) / louder) : -120.0f;
+    };
+    const auto a = sound(), b = sound();
+    std::printf("note %d: %.1f dB, nothing moved: %.1f dB apart\n", notes.front(), db(rms(a)), apart(a, b));
+    // What sfizz does not know in this instrument
+    {
+        const juce::File file { juce::String(argv[2]) };
+        sfz::Sfizz raw;
+        for (const auto& [name, value] : aria::find(file).defines)
+            raw.addExternalDefinition(name.substring(1).toStdString(), value.toStdString());
+        const auto t = juce::Time::getMillisecondCounterHiRes();
+        raw.loadSfzFile(file.getFullPathName().toStdString());
+        std::printf("sfizz alone loads it in %.0f ms and does not know:", juce::Time::getMillisecondCounterHiRes() - t);
+        for (const auto& o : raw.getUnknownOpcodes())
+            std::printf(" %s", o.c_str());
+        std::puts("");
+    }
+    auto* m = p.screen();
+    for (int i = 0; m != nullptr && i < (int) m->elements.size(); ++i)
+    {
+        const auto& e = m->elements[(size_t) i];
+        if (!e.interactive())
+            continue;
+        const double was = m->get(i);
+        const bool menu = e.kind == instui::Kind::menu, button = e.kind == instui::Kind::button;
+        p.setControl(i, 0, menu ? 1.0 : e.minValue);
+        const auto low = sound();
+        p.setControl(i, 0, menu ? e.choices.size() : button ? e.choices.size() - 1 : e.maxValue);
+        const auto high = sound();
+        p.setControl(i, 0, was);
+        std::printf("  %-28s %-6s first %.2f  %6.1f -> %6.1f dB, %6.1f apart\n", e.xml.getStringAttribute("label").toRawUTF8(),
+                    menu ? "menu" : button ? "button" : "knob", was, db(rms(low)), db(rms(high)), apart(low, high));
+    }
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc >= 3 && juce::String(argv[1]) == "--controls")
+        return listControls(argc, argv);
     if (argc < 5)
     {
         std::puts("usage: TuneSamplerRender <instrument> <bank> <program> <out.wav> [note ...]");

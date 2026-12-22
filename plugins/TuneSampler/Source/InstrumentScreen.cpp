@@ -140,7 +140,7 @@ public:
             return;
         g.setColour(textColour);
         g.setFont(juce::FontOptions(textSize));
-        g.drawText(label, getLocalBounds().removeFromTop(juce::roundToInt(textSize + 4.0f)), juce::Justification::centred, true);
+        g.drawFittedText(label, getLocalBounds().removeFromTop(juce::roundToInt(textSize + 4.0f)).reduced(2, 0), juce::Justification::centred, 1, 0.8f);
     }
     void resized() override
     {
@@ -163,9 +163,9 @@ public:
     {
         g.setColour(ix::colour::dim);
         g.setFont(juce::FontOptions(12.0f));
-        g.drawText(label, getLocalBounds().removeFromTop(16), juce::Justification::centred, true);
+        g.drawFittedText(label, getLocalBounds().removeFromTop(16).reduced(2, 0), juce::Justification::centred, 1, 0.8f);
     }
-    void resized() override { control->setBounds(getLocalBounds().withTrimmedTop(16).reduced(2, 0).withSizeKeepingCentre(getWidth() - 4, 24)); }
+    void resized() override { control->setBounds(getLocalBounds().withTrimmedTop(16).withSizeKeepingCentre(getWidth() - 8, 24)); }
 
 private:
     juce::String label;
@@ -505,7 +505,7 @@ void InstrumentScreen::layout()
     if (rows == nullptr)
         return;
     // An SFZ: its controls in rows at the bottom, its image over them. More than fit scroll, the image with them.
-    constexpr int cellW = 76, cellH = 82, rowH = 92, gap = 8;   // room between a value and the name under it
+    constexpr int cellW = 101, cellH = 82, rowH = 92, gap = 8;   // room between a value and the name under it
     const int perRow = std::max(1, area.getWidth() / cellW);
     int count = 0;
     for (auto& w : widgets)
