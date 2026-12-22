@@ -10,7 +10,7 @@ void hostTestSetup(juce::AudioProcessor& p)
     auto& proc = dynamic_cast<SamplerProcessor&>(p);
     const juce::File dir = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
                                                                                     juce::File::tempDirectory).getFullPathName()))
-                               .getChildFile("SamplerHostTests");
+                               .getChildFile("TuneSamplerHostTests");
     dir.createDirectory();
     const auto wav = dir.getChildFile("sine100ms.wav");
     if (!wav.existsAsFile())

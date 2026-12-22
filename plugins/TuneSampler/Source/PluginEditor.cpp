@@ -556,7 +556,7 @@ void SamplerEditor::paint(juce::Graphics& g)
 {
     using namespace ix::colour;
     g.fillAll(face);
-    ix::drawHeader(g, header, "Sampler");
+    ix::drawHeader(g, header, "TuneSampler");
 
     // Instrument bar
     g.setColour(display);

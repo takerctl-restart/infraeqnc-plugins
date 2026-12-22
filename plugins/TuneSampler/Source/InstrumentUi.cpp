@@ -180,7 +180,7 @@ void Model::start()
     flags = std::make_unique<std::atomic<bool>[]>(n * 2 + 1);
     ccOut = std::make_unique<std::atomic<float>[]>(targets.size() + 1);
     for (size_t i = 0; i < targets.size(); ++i)
-        ccOut[i] = (float) targets[i].norm(neutral(targets[i].parameter));
+        ccOut[i] = (float) targets[i].norm(targets[i].first.value_or(neutral(targets[i].parameter)));
     midiWanted.fill(false);
     for (const auto& [number, list] : midi)
         if (juce::isPositiveAndBelow(number, 128))
@@ -441,30 +441,72 @@ std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juc
     return m;
 }
 
-std::unique_ptr<Model> fromSfz(const keymap::Controls& c)
+std::unique_ptr<Model> fromSfz(const keymap::Controls& c, const std::vector<aria::Control>& screen)
 {
-    if (c.labels.empty() && !c.image.existsAsFile())
+    if (c.labels.empty() && screen.empty() && !c.image.existsAsFile())
         return nullptr;
     auto m = std::make_unique<Model>();
     m->generic = true;
     m->backgroundImage = c.image;
     m->folder = c.image.getParentDirectory();
     m->chain = std::make_unique<fx::Chain>();
+
+    // The SFZ's names say more than the texts on the screen, which lean on where they stand ("Volume" under "KICK")
+    auto list = screen;
     for (const auto& [number, name] : c.labels)
     {
+        const auto it = std::find_if(list.begin(), list.end(), [n = number](const aria::Control& a) { return a.cc == n; });
+        if (it != list.end())
+        {
+            if (name.isNotEmpty())
+                it->name = name;
+            continue;
+        }
+        aria::Control a;
+        a.cc = number;
+        a.name = name;
+        list.push_back(std::move(a));
+    }
+    for (const auto& a : list)
+    {
         Element e;
-        e.kind = Kind::knob;
-        e.xml.setAttribute("label", name);
-        const auto it = c.defaults.find(number);
-        e.initial = it != c.defaults.end() ? it->second : 0.0;
+        e.xml.setAttribute("label", a.name.isNotEmpty() ? a.name : "CC " + juce::String(a.cc));
+        const auto it = c.defaults.find(a.cc);
+        const double first = it != c.defaults.end() ? it->second : 0.0;
+        Target t;
+        t.parameter = "CC";
+        t.cc = a.cc;
+        t.first = first;
         Binding b;
         b.type = "cc";
         b.target = (int) m->targets.size();
-        Target t;
-        t.parameter = "CC";
-        t.cc = number;
         m->targets.push_back(t);
-        e.bindings.push_back({ b });
+        if (a.kind == aria::Control::knob)
+        {
+            e.kind = Kind::knob;
+            e.initial = first;
+            e.bindings.push_back({ b });
+        }
+        else
+        {
+            // A choice sends its value when it is picked; until then the controller keeps the SFZ's own first value,
+            // which may lie between two choices
+            const bool menu = a.kind == aria::Control::menu;
+            e.kind = menu ? Kind::menu : Kind::button;
+            const auto choices = menu ? a.choices : std::vector<std::pair<juce::String, float>> { { "Off", 0.0f }, { "On", 1.0f } };
+            b.translation = Binding::fixed;
+            b.triggerOnLoad = false;
+            int nearest = 0;
+            for (int i = 0; i < (int) choices.size(); ++i)
+            {
+                e.choices.add(choices[(size_t) i].first);
+                b.fixedValue = choices[(size_t) i].second;
+                e.bindings.push_back({ b });
+                if (std::abs(b.fixedValue - first) < std::abs(choices[(size_t) nearest].second - first))
+                    nearest = i;
+            }
+            e.initial = menu ? nearest + 1 : nearest;
+        }
         m->elements.push_back(std::move(e));
     }
     m->start();

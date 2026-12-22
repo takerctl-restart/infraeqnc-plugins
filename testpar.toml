@@ -30,5 +30,5 @@ name = "pluginval-ClearDrive"
 cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/ClearDrive/ClearDrive_artefacts/Release/VST3/ClearDrive.vst3"]
 
 [[test]]
-name = "pluginval-Sampler"
-cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/Sampler/Sampler_artefacts/Release/VST3/Sampler.vst3"]
+name = "pluginval-TuneSampler"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/TuneSampler/TuneSampler_artefacts/Release/VST3/TuneSampler.vst3"]

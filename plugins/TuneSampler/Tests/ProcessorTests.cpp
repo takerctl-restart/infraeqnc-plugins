@@ -189,7 +189,7 @@ int main()
         // The library: kept under APPDATA as the environment gives it; favorites, Recent (newest first, once
         // each, at most maxRecent), folders, and the step to the next instrument in a folder
         const auto appData = juce::SystemStats::getEnvironmentVariable("APPDATA", {});
-        check(appData.isEmpty() || Library::defaultDir() == juce::File(appData).getChildFile("infraeqnc/Sampler"),
+        check(appData.isEmpty() || Library::defaultDir() == juce::File(appData).getChildFile("infraeqnc/TuneSampler"),
               "Library: kept in " + Library::defaultDir().getFullPathName());
 
         const auto root = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
@@ -368,7 +368,7 @@ int main()
         const auto temp = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
                                          juce::File::tempDirectory).getFullPathName()));
         auto p = make(); // writes the sine sample
-        const auto sine = temp.getChildFile("SamplerHostTests").getChildFile("sine100ms.wav");
+        const auto sine = temp.getChildFile("TuneSamplerHostTests").getChildFile("sine100ms.wav");
         const auto root = temp.getChildFile("SamplerFormatsTest");
         root.deleteRecursively();
         const auto kit = root.getChildFile("Piano");
@@ -536,6 +536,60 @@ int main()
                   && std::abs(at64 / atFull - std::pow(10.0f, (40.0f * 64.0f / 127.0f - 40.0f) / 20.0f)) < 0.01f,
               "SFZ controller: \"" + (sfzScreen != nullptr ? sfzScreen->elements[0].xml.getStringAttribute("label") : juce::String())
                   + juce::String::formatted("\", set_cc20=64 plays at %.3f of full (0.102)", at64 / atFull));
+
+        // An SFZ of an ARIA bank: the bank's $sample_dir, includes inside includes, and the controls of its screen
+        // (one named by the SFZ, one by the text over it, a menu, a button; a parameter that is no controller left out)
+        {
+        const auto bank = root.getChildFile("bank");
+        auto write = [&](const char* path, const juce::String& text) {
+            const auto f = bank.getChildFile(path);
+            f.getParentDirectory().createDirectory();
+            f.replaceWithText(text);
+            return f;
+        };
+        bank.getChildFile("Samples").createDirectory();
+        root.getChildFile("ds/Samples/a.wav").copyFileTo(bank.getChildFile("Samples/a.wav"));
+        write("Test.bank.xml", "<?xml version=\"1.0\" ?>\n<Key>00FF</Key>\n<AriaBank name=\"Test\">\n"
+                               "<Define name=\"$sample_dir\" value=\"../Samples\"/>\n"
+                               "<AriaProgram name=\"Other\" gui=\"GUI/none.xml\"><AriaElement path=\"Programs/other.sfz\"/></AriaProgram>\n"
+                               "<AriaProgram name=\"One\" gui=\"GUI/one.xml\"><AriaElement path=\"Programs/one.sfz\"/></AriaProgram>\n"
+                               "</AriaBank>\n");
+        write("GUI/one.xml", "<GUI w=\"775\" h=\"335\"><StaticText x=\"9\" y=\"10\" w=\"100\" h=\"18\" text=\"SECTION\"/>\n"
+                             "<StaticText x=\"9\" y=\"27\" w=\"100\" h=\"18\" text=\"Body\"/><Knob param=\"200\" x=\"42\" y=\"50\"/>\n"
+                             "<StaticText x=\"109\" y=\"27\" w=\"100\" h=\"18\" text=\"Volume\"/><Knob param=\"20\" x=\"142\" y=\"50\"/>\n"
+                             "<OptionMenu param=\"21\" x=\"300\" y=\"50\" w=\"90\"><OptionItem name=\"Soft\" value=\"0\"/><OptionItem name=\"Loud\" value=\"1.0\"/></OptionMenu>\n"
+                             "<OnOffButton param=\"22\" x=\"400\" y=\"50\"/><Knob param=\"*transpose\" x=\"500\" y=\"50\"/></GUI>\n");
+        const auto one = write("Programs/one.sfz", "<control> default_path=$sample_dir/ label_cc20=Kick Volume label_cc30=Hidden\n"
+                                                   "set_cc20=127 set_hdcc21=0.25 set_cc22=127 set_cc200=127\n"
+                                                   "#define $KEY 69\n#include \"maps/a.sfz\"\n");
+        write("Programs/maps/a.sfz", "#include \"maps/b.sfz\"\n");
+        write("Programs/maps/b.sfz", "<region> sample=a.wav key=$KEY pitch_keycenter=69 loop_mode=loop_continuous volume=-40 volume_oncc21=40 locc22=64\n");
+        auto q = make();
+        q->loadInstrument(one);
+        auto* aria = q->screen();
+        juce::StringArray names;
+        if (aria != nullptr)
+            for (const auto& e : aria->elements)
+                names.add(e.xml.getStringAttribute("label"));
+        check(names.joinIntoString(",") == "Body,Kick Volume,CC 21,CC 22,Hidden" && aria->elements[2].kind == instui::Kind::menu
+                  && aria->elements[2].choices.joinIntoString(",") == "Soft,Loud" && aria->elements[3].kind == instui::Kind::button
+                  && aria->get(3) == 1.0 && aria->get(0) == 1.0,
+              "ARIA screen: controls " + names.joinIntoString(","));
+        auto level = [&] {
+            q->reset();
+            return play(*q, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 127) }).getMagnitude(0, 24000, 24000);
+        };
+        const float first = level();            // cc21 at 0.25, between the menu's two values
+        q->setControl(2, 0, 2.0);
+        const float loud = level();
+        q->setControl(3, 0, 0.0);
+        const float off = level();
+        check(loud > 0.1f && std::abs(first / loud - std::pow(10.0f, -30.0f / 20.0f)) < 0.005f && off < 1.0e-5f,
+              juce::String::formatted("ARIA bank: $sample_dir found (%.2f), first value kept (%.4f, 0.0316), button off %.5f",
+                                      loud, first / loud, off));
+        const auto keys = keymap::scan(one);
+        check(keys[69] == keymap::plays && keys[60] == keymap::none, "Key band: an #include inside an #include counts from the opened file");
+        }
         root.deleteRecursively();
     }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);

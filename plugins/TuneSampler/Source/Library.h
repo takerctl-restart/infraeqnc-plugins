@@ -3,7 +3,7 @@
 #include <juce_core/juce_core.h>
 
 // The instruments one person keeps at hand: favorites, the ones used lately, and folders to look in.
-// Kept per person (not in the project) as library.json in <APPDATA>/infraeqnc/Sampler. Every change reads
+// Kept per person (not in the project) as library.json in <APPDATA>/infraeqnc/TuneSampler. Every change reads
 // the file again first, so two open windows of the plugin do not undo each other's changes.
 class Library
 {

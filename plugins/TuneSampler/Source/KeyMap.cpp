@@ -1,5 +1,5 @@
 #include "KeyMap.h"
-#include <map>
+#include <string>
 
 namespace keymap {
 namespace {
@@ -24,7 +24,7 @@ struct Ranges
 struct Scanner
 {
     Keys keys {};
-    std::map<juce::String, juce::String> defines;
+    Defines defines;
     Ranges global, master, group, region;
     bool inRegion = false;
     std::array<bool, 128> switches {};
@@ -93,24 +93,26 @@ struct Scanner
         if (depth > 8 || !f.existsAsFile())
             return;
         juce::String level;
-        auto text = f.loadFileAsString();
+        const auto text = f.loadFileAsString();
         // Comments out
-        juce::String clean;
-        for (int i = 0; i < text.length(); ++i)
+        // (byte by byte: finding the n-th character of a juce::String walks it from its start)
+        const auto raw = text.toStdString();
+        std::string clean;
+        clean.reserve(raw.size());
+        for (size_t i = 0; i < raw.size(); ++i)
         {
-            if (text[i] == '/' && text[i + 1] == '/')
-                while (i < text.length() && text[i] != '\n') ++i;
-            else if (text[i] == '/' && text[i + 1] == '*')
+            if (raw.compare(i, 2, "//") == 0)
+                i = std::min(raw.size(), raw.find('\n', i));
+            else if (raw.compare(i, 2, "/*") == 0)
             {
-                i += 2;
-                while (i < text.length() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
-                ++i;
+                const auto end = raw.find("*/", i + 2);
+                i = end == std::string::npos ? raw.size() : end + 1;
                 continue;
             }
-            if (i < text.length())
-                clean += text[i];
+            if (i < raw.size())
+                clean += raw[i];
         }
-        for (auto line : juce::StringArray::fromLines(clean))
+        for (auto line : juce::StringArray::fromLines(juce::String::fromUTF8(clean.data(), (int) clean.size())))
         {
             line = line.trim();
             if (line.startsWith("#define"))
@@ -124,7 +126,8 @@ struct Scanner
             if (line.startsWith("#include"))
             {
                 const auto path = line.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false);
-                file(f.getParentDirectory().getChildFile(expand(path).replace("\\", "/")), depth + 1);
+                // Every #include counts from the folder of the file that was opened, nested ones too
+                file(root.getChildFile(expand(path).replace("\\", "/")), depth + 1);
                 continue;
             }
             line = expand(line);
@@ -206,17 +209,19 @@ int parseKey(const juce::String& textIn)
     return juce::isPositiveAndBelow(key, 128) ? key : -1;
 }
 
-Controls controls(const juce::File& sfz)
+Controls controls(const juce::File& sfz, const Defines& defines)
 {
     Scanner s;
+    s.defines = defines;
     s.root = sfz.getParentDirectory();
     s.file(sfz, 0);
     return s.controls;
 }
 
-Keys scan(const juce::File& sfz)
+Keys scan(const juce::File& sfz, const Defines& defines)
 {
     Scanner s;
+    s.defines = defines;
     s.root = sfz.getParentDirectory();
     s.file(sfz, 0);
     s.endRegion();

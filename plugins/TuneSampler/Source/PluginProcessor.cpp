@@ -68,8 +68,13 @@ void SamplerProcessor::applySlot(int slot)
         return;
     int axis = 0;
     const int element = model->elementForSlot(slot, &axis);
-    if (element >= 0)
-        model->set(element, axis, model->fromSlot(element, axis, value(ParamId::slot(slot).toRawUTF8())));
+    if (element < 0)
+        return;
+    // The parameter following its control is no move: a menu or button would send its choice's value over the
+    // instrument's own first one
+    const float v = value(ParamId::slot(slot).toRawUTF8());
+    if (std::abs(v - model->toSlot(element, axis)) > 1.0e-6f)
+        model->set(element, axis, model->fromSlot(element, axis, v));
 }
 
 juce::RangedAudioParameter* SamplerProcessor::slotParameter(int element, int axis) const
@@ -247,12 +252,17 @@ bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int prog
         }
     }
     std::unique_ptr<instui::Model> screen;
+    aria::Program ariaProgram;
     if (formats::isDecentSampler(file))
         play = formats::decentSampler(file, Library::cacheDir(), &screen);
     else if (formats::isAudio(file))
         play = formats::audioFiles(file, Library::cacheDir());
     else if (play == file && play.existsAsFile())
-        screen = instui::fromSfz(keymap::controls(play));   // an SFZ written by its maker, not one written here
+    {
+        // An SFZ written by its maker, not one written here
+        ariaProgram = aria::find(play);
+        screen = instui::fromSfz(keymap::controls(play, ariaProgram.defines), aria::controls(ariaProgram.gui));
+    }
     if (screen != nullptr)
     {
         screen->chain->prepare(rate, maxBlock);
@@ -269,6 +279,9 @@ bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int prog
     auto old = std::move(model);
     {
         std::lock_guard<std::mutex> lock(synthLock);
+        synth.clearExternalDefinitions();
+        for (const auto& [name, value] : ariaProgram.defines)
+            synth.addExternalDefinition(name.substring(1).toStdString(), value.toStdString());   // sfizz's names have no $
         ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
         regions.store(ok ? synth.getNumRegions() : 0);
         sounding.fill(-1);
@@ -279,7 +292,7 @@ bool SamplerProcessor::loadInstrument(const juce::File& file, int bank, int prog
     old.reset();
     ++loads;
     syncSlots();
-    keys = ok ? keymap::scan(play) : keymap::Keys {};
+    keys = ok ? keymap::scan(play, ariaProgram.defines) : keymap::Keys {};
     applyTuning(); // a new instrument starts from sfizz's own tuning
     // A file that is missing now keeps its path (and preset), so the project finds it again once the file is back
     state.state.setProperty(kFileProperty, file.getFullPathName(), nullptr);

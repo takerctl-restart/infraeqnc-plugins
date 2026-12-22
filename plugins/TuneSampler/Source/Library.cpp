@@ -33,7 +33,7 @@ juce::File Library::defaultDir()
     const auto base = juce::File::isAbsolutePath(appData)
                           ? juce::File(appData)
                           : juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-    return base.getChildFile("infraeqnc").getChildFile("Sampler");
+    return base.getChildFile("infraeqnc").getChildFile("TuneSampler");
 }
 
 juce::File Library::cacheDir()
@@ -41,7 +41,7 @@ juce::File Library::cacheDir()
     const auto local = juce::SystemStats::getEnvironmentVariable("LOCALAPPDATA", {});
     const auto base = juce::File::isAbsolutePath(local) ? juce::File(local)
                                                         : juce::File::getSpecialLocation(juce::File::tempDirectory);
-    return base.getChildFile("infraeqnc").getChildFile("Sampler").getChildFile("Cache");
+    return base.getChildFile("infraeqnc").getChildFile("TuneSampler").getChildFile("Cache");
 }
 
 void Library::load()

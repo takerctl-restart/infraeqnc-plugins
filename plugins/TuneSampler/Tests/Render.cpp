@@ -1,6 +1,6 @@
 // Plays an instrument through the plugin's processor, offline, into a WAV file: for listening to how an
 // instrument comes out and for measuring it. Not built by default.
-//   SamplerRender <instrument> <bank> <program> <out.wav> [note ...]
+//   TuneSamplerRender <instrument> <bank> <program> <out.wav> [note ...]
 // Each note sounds for 1.5 s and is released for 1 s (velocity 100); without notes, C4 E4 G4 C5 one by one and
 // then together. A SoundFont preset is written as SFZ under LOCALAPPDATA first, as in the plugin.
 #include "../Source/PluginProcessor.h"
@@ -12,7 +12,7 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     if (argc < 5)
     {
-        std::puts("usage: SamplerRender <instrument> <bank> <program> <out.wav> [note ...]");
+        std::puts("usage: TuneSamplerRender <instrument> <bank> <program> <out.wav> [note ...]");
         return 1;
     }
     std::vector<std::vector<int>> steps;

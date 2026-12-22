@@ -46,6 +46,7 @@ public:
         setColour (juce::TextEditor::focusedOutlineColourId, knobRim);
         setColour (juce::TextEditor::backgroundColourId, display);
         setColour (juce::CaretComponent::caretColourId, text);
+        setColour (juce::ScrollBar::thumbColourId, dim.withAlpha (0.5f));
         setColour (juce::ToggleButton::textColourId, text);
         setColour (juce::PopupMenu::backgroundColourId, display);
         setColour (juce::PopupMenu::textColourId, text);

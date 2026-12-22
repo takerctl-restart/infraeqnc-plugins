@@ -2,8 +2,10 @@
 
 #include <juce_core/juce_core.h>
 #include <juce_graphics/juce_graphics.h>
+#include "AriaBank.h"
 #include "Effects.h"
 #include "KeyMap.h"
+#include <optional>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -11,7 +13,8 @@
 
 // An instrument's own screen and what its controls move.
 // DecentSampler: the <ui> (one screen), its bindings, the <effects> after the sound and the <midi> controllers.
-// SFZ: the <control> header's image and the controllers it names (label_ccN, set_ccN).
+// SFZ: the <control> header's image and the controllers it names (label_ccN, set_ccN), and those on the screen of
+// an ARIA bank it belongs to.
 // The settings the controls move inside the sound (volume, pan, tuning, the envelope, groups on and off, a group's
 // filter) are written into the instrument's SFZ as controllers numbered from firstCC, which the model sets.
 namespace instui {
@@ -61,6 +64,7 @@ struct Target
     int group = -1, effect = -1;
     juce::String tag;
     int cc = 0;
+    std::optional<double> first;   // its value before any control sets it; else the setting's neutral one
     double norm(double value) const;   // the controller's value (0..1) for a setting's value
 };
 
@@ -109,7 +113,8 @@ private:
 // Group numbers count every <group>, the disabled ones too.
 std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juce::File& folder);
 
-// An SFZ's own controllers and image; null if it names none
-std::unique_ptr<Model> fromSfz(const keymap::Controls&);
+// An SFZ's own controllers and image; null if it has none. The controls of its ARIA screen come first, in the
+// screen's order, then the controllers only the SFZ names.
+std::unique_ptr<Model> fromSfz(const keymap::Controls&, const std::vector<aria::Control>& = {});
 
 } // namespace instui

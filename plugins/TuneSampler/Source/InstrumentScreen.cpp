@@ -151,6 +151,27 @@ public:
     }
 };
 
+// A menu or a button with its name over it, laid out like the knobs beside it
+class LabeledControl : public juce::Component
+{
+public:
+    LabeledControl(juce::String name, std::unique_ptr<juce::Component> c) : label(std::move(name)), control(std::move(c))
+    {
+        addAndMakeVisible(*control);
+    }
+    void paint(juce::Graphics& g) override
+    {
+        g.setColour(ix::colour::dim);
+        g.setFont(juce::FontOptions(12.0f));
+        g.drawText(label, getLocalBounds().removeFromTop(16), juce::Justification::centred, true);
+    }
+    void resized() override { control->setBounds(getLocalBounds().withTrimmedTop(16).reduced(2, 0).withSizeKeepingCentre(getWidth() - 4, 24)); }
+
+private:
+    juce::String label;
+    std::unique_ptr<juce::Component> control;
+};
+
 } // namespace
 
 // ---------------------------------------------------------------- the drawing surface of a DecentSampler screen
@@ -242,6 +263,19 @@ struct InstrumentScreen::Widget
 
 InstrumentScreen::InstrumentScreen(SamplerProcessor& p) : proc(p) { setOpaque(false); }
 
+// An SFZ's image over its controls, as tall as they need
+class InstrumentScreen::Rows : public juce::Component
+{
+public:
+    juce::Image image;
+    juce::Rectangle<int> imageArea;
+    void paint(juce::Graphics& g) override
+    {
+        if (image.isValid())
+            g.drawImage(image, imageArea.toFloat(), juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
+    }
+};
+
 InstrumentScreen::~InstrumentScreen()
 {
     // The widgets' looks go after the widgets that use them
@@ -258,7 +292,9 @@ bool InstrumentScreen::rebuild()
             w->component.reset();
     widgets.clear();
     canvas.reset();
-    image = {};
+    scroller.setViewedComponent(nullptr, false);
+    scroller.setVisible(false);
+    rows.reset();
     shownLoad = proc.loadCount();
     model = proc.screen();
     if (model == nullptr)
@@ -273,8 +309,18 @@ bool InstrumentScreen::rebuild()
         addAndMakeVisible(*canvas);
         parent = canvas.get();
     }
-    else if (model->backgroundImage.existsAsFile())
-        image = juce::ImageCache::getFromFile(model->backgroundImage);
+    else
+    {
+        rows = std::make_unique<Rows>();
+        if (model->backgroundImage.existsAsFile())
+            rows->image = juce::ImageCache::getFromFile(model->backgroundImage);
+        scroller.setViewedComponent(rows.get(), false);
+        scroller.setScrollBarsShown(true, false);
+        scroller.setScrollBarThickness(8);
+        scroller.setViewPosition(0, 0);
+        addAndMakeVisible(scroller);
+        parent = rows.get();
+    }
 
     for (int i = 0; i < (int) model->elements.size(); ++i)
     {
@@ -427,6 +473,8 @@ bool InstrumentScreen::rebuild()
         }
         if (!model->generic)
             w->component->setBounds(e.box.toNearestInt());
+        else if (e.kind != Kind::knob)
+            w->component = std::make_unique<LabeledControl>(x.getStringAttribute("label"), std::move(w->component));
         parent->addAndMakeVisible(*w->component);
         widgets.push_back(std::move(w));
     }
@@ -454,25 +502,35 @@ void InstrumentScreen::layout()
                                                                            (float) area.getY() + ((float) area.getHeight() - h) * 0.5f));
         return;
     }
-    // An SFZ: its knobs in rows at the bottom, its image over them
-    constexpr int cellW = 76, cellH = 82, perRow = 8;
-    int knobs = 0;
+    if (rows == nullptr)
+        return;
+    // An SFZ: its controls in rows at the bottom, its image over them. More than fit scroll, the image with them.
+    constexpr int cellW = 76, cellH = 82, rowH = 92, gap = 8;   // room between a value and the name under it
+    const int perRow = std::max(1, area.getWidth() / cellW);
+    int count = 0;
     for (auto& w : widgets)
         if (w != nullptr)
-            ++knobs;
-    const int rows = (knobs + perRow - 1) / perRow;
-    auto r = area;
-    auto knobArea = r.removeFromBottom(rows * cellH);
-    imageArea = r.reduced(0, rows > 0 ? 8 : 0);
+            ++count;
+    const int needed = (count + perRow - 1) / perRow * rowH;
+    const bool scrolls = needed > area.getHeight();
+    int imageH = area.getHeight() - needed - gap;
+    if (scrolls)
+        imageH = rows->image.isValid() ? std::min(area.getHeight() / 2, rows->image.getHeight()) : -gap;
+    scroller.setBounds(area.withRight(area.getRight() + 12));   // the scroll bar in the margin, clear of the controls
+    rows->setSize(area.getWidth(), std::max(area.getHeight(), imageH + gap + needed));
+    rows->imageArea = { 0, 0, area.getWidth(), std::max(0, imageH) };
     int n = 0;
     for (auto& w : widgets)
     {
         if (w == nullptr)
             continue;
         const int row = n / perRow, col = n % perRow;
-        const int inRow = std::min(perRow, knobs - row * perRow);
-        const int x0 = knobArea.getCentreX() - inRow * cellW / 2;
-        w->component->setBounds(x0 + col * cellW, knobArea.getY() + row * cellH, cellW, cellH);
+        // Rows shorter than the others are centred while everything is in view; in a list they start at the left
+        const int inRow = scrolls ? perRow : std::min(perRow, count - row * perRow);
+        const int x0 = (area.getWidth() - inRow * cellW) / 2;
+        w->component->setBounds(x0 + col * cellW, imageH + gap + row * rowH, cellW, cellH);
+        if (w->knob != nullptr)
+            w->knob->slider.setScrollWheelEnabled(!scrolls);   // the wheel moves the list, not the knob under it
         ++n;
     }
 }
@@ -481,8 +539,6 @@ void InstrumentScreen::paint(juce::Graphics& g)
 {
     g.setColour(ix::colour::display);
     g.fillRoundedRectangle(getLocalBounds().toFloat(), ix::corner);
-    if (model != nullptr && model->generic && image.isValid())
-        g.drawImage(image, imageArea.toFloat(), juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize);
 }
 
 void InstrumentScreen::timerCallback()
