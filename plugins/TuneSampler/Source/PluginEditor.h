@@ -111,7 +111,8 @@ private:
     void timerCallback() override;
     void openInstrument();
     void showTab(int index);
-    void open(const juce::File& file);   // loads it, adds it to Recent and shows it
+    void open(const juce::File& file);   // starts reading it; it goes to Recent once it is there
+    void showScreenChoice();
     void step(int direction);            // the instrument before or after the loaded one in its folder
     void choosePreset();                 // a SoundFont's presets in a menu
 
@@ -128,12 +129,17 @@ private:
     TuningPanel tuningPanel;
     InstrumentScreen screenView;
     bool hasScreen = false;
+    juce::TextButton ownButton { "Screen" }, listButton { "List" };   // an SFZ with a screen of its own: that or all its controls
+    juce::File opening;                  // for Recent
     TabBar tabs;
     std::vector<std::unique_ptr<Knob>> knobs;   // Voice: Voices, Transpose, Velocity; Output: Pan, Width, Output
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> header, instrumentBar, content, instrumentCard, voiceTitle, outputTitle;
-    int outputRuleY = 0;
+    juce::Rectangle<int> commonArea;   // Voice and Output beside each other, a line between them
+    int commonRuleX = 0;
     juce::String shownName, shownInfo;
+    juce::File steppedFrom;   // the instrument the arrows were last set for
+    bool canStep = false;     // there is another beside it
     keymap::Keys shownKeys {};
     juce::Rectangle<int> keyBand;   // the strip over the keyboard: which keys play, which switch
 

@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "AriaBank.h"
 
 namespace {
 juce::Array<juce::File> readList(const juce::var& v)
@@ -106,13 +107,66 @@ void Library::removeFolder(const juce::File& dir)
 juce::Array<juce::File> Library::instrumentsIn(const juce::File& dir)
 {
     auto files = dir.findChildFiles(juce::File::findFiles | juce::File::ignoreHiddenFiles, true, wildcard());
+    std::vector<aria::Program> listed;
+    for (const auto& bank : dir.findChildFiles(juce::File::findFiles, true, "*.bank.xml"))
+        for (auto& p : aria::programs(bank))
+            listed.push_back(std::move(p));
+    // The folder may lie inside a bank's own
+    auto above = dir;
+    for (int up = 0; up < 3 && above.getParentDirectory() != above; ++up)
+    {
+        above = above.getParentDirectory();
+        for (const auto& bank : above.findChildFiles(juce::File::findFiles, false, "*.bank.xml"))
+            for (auto& p : aria::programs(bank))
+                listed.push_back(std::move(p));
+    }
+    if (!listed.empty())
+    {
+        juce::StringArray whole, places;   // the listed files, and the folders they lie in
+        for (const auto& p : listed)
+        {
+            whole.add(p.sfz.getFullPathName());
+            places.addIfNotAlreadyThere(p.sfz.getParentDirectory().getFullPathName() + juce::File::getSeparatorString(), true);
+            titles[p.sfz.getFullPathName()] = { p.name, p.bank, true };
+        }
+        files.removeIf([&](const juce::File& f) {
+            const auto path = f.getFullPathName();
+            if (!f.hasFileExtension("sfz") || whole.contains(path, true))
+                return false;
+            return std::any_of(places.begin(), places.end(), [&](const juce::String& p) { return path.startsWithIgnoreCase(p); });
+        });
+    }
     PathOrder order;
     files.sort(order);
     return files;
 }
 
+const Library::Title& Library::title(const juce::File& f)
+{
+    const auto it = titles.find(f.getFullPathName());
+    if (it != titles.end())
+        return it->second;
+    Title t;
+    if (f.hasFileExtension("sfz"))
+    {
+        const auto p = aria::find(f);
+        t = { p.name, p.bank, p.name.isNotEmpty() };
+    }
+    if (t.name.isEmpty())
+        t = { f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName() };
+    return titles[f.getFullPathName()] = t;
+}
+
 juce::File Library::neighbour(const juce::File& f, int step)
 {
+    if (f.hasFileExtension("sfz"))
+    {
+        std::vector<aria::Program> all;
+        aria::find(f, &all);
+        for (int i = 0, n = (int) all.size(); i < n; ++i)
+            if (all[(size_t) i].sfz == f)
+                return all[(size_t) (((i + step) % n + n) % n)].sfz;
+    }
     // Instruments step through instruments, audio files through audio files
     const bool audio = f.hasFileExtension(audioWildcard().removeCharacters("*"));
     auto files = f.getParentDirectory().findChildFiles(juce::File::findFiles | juce::File::ignoreHiddenFiles, false,

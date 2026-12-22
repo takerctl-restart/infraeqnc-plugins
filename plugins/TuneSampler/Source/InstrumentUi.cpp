@@ -441,12 +441,35 @@ std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juc
     return m;
 }
 
-std::unique_ptr<Model> fromSfz(const keymap::Controls& c, const std::vector<aria::Control>& screen)
+int Model::elementForCc(int cc) const
+{
+    // An SFZ's controls and targets go in pairs
+    for (int i = 0; i < (int) targets.size() && i < (int) elements.size(); ++i)
+        if (targets[(size_t) i].cc == cc)
+            return i;
+    return -1;
+}
+
+double Model::elementValue(int element, float cc) const
+{
+    const auto& e = elements[(size_t) element];
+    if (e.kind == Kind::knob)
+        return cc;
+    int nearest = 0;
+    auto off = [&](int i) { return std::abs(e.bindings[(size_t) i].front().fixedValue - (double) cc); };
+    for (int i = 1; i < (int) e.bindings.size(); ++i)
+        if (off(i) < off(nearest))
+            nearest = i;
+    return e.kind == Kind::menu ? nearest + 1 : nearest;
+}
+
+std::unique_ptr<Model> fromSfz(const keymap::Controls& c, const std::vector<aria::Control>& screen, aria::Screen drawn)
 {
     if (c.labels.empty() && screen.empty() && !c.image.existsAsFile())
         return nullptr;
     auto m = std::make_unique<Model>();
     m->generic = true;
+    m->ariaScreen = std::move(drawn);
     m->backgroundImage = c.image;
     m->folder = c.image.getParentDirectory();
     m->chain = std::make_unique<fx::Chain>();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <map>
 
 // The instruments one person keeps at hand: favorites, the ones used lately, and folders to look in.
 // Kept per person (not in the project) as library.json in <APPDATA>/infraeqnc/TuneSampler. Every change reads
@@ -33,13 +34,20 @@ public:
     void addFolder(const juce::File& dir);
     void removeFolder(const juce::File& dir);
 
-    // The instruments in a folder and the folders inside it, sorted by path
-    static juce::Array<juce::File> instrumentsIn(const juce::File& dir);
-    // The instrument before (step -1) or after (+1) this one in its own folder; wraps around
+    // How an instrument is called: in the ARIA bank that lists it (with the bank's name), else after its file
+    // (with its folder). Kept once it was looked up.
+    struct Title { juce::String name, from; bool inBank = false; };
+    const Title& title(const juce::File& f);
+
+    // The instruments in a folder and the folders inside it, sorted by path. Beside the SFZ files an ARIA bank
+    // lists lie the parts they are made of; those are left out.
+    juce::Array<juce::File> instrumentsIn(const juce::File& dir);
+    // The instrument before (step -1) or after (+1) this one: in its ARIA bank, else in its folder; wraps around
     static juce::File neighbour(const juce::File& f, int step);
 
 private:
     void save() const;
     juce::File file;
     juce::Array<juce::File> favs, recents, dirs;
+    std::map<juce::String, Title> titles;   // by path
 };

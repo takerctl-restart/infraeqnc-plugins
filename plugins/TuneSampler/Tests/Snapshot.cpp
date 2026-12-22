@@ -1,5 +1,5 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
-// Usage: TuneSamplerShot <outDir> <ClassID> [instrument.sfz] [tab] [factory tuning number]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
+// Usage: TuneSamplerShot <outDir> <ClassID> [instrument.sfz] [tab] [factory tuning number, or "list" for an instrument's controls in rows]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 
@@ -15,7 +15,8 @@ int main (int argc, char** argv)
     proc.prepareToPlay (48000.0, 512);
     if (argc > 3) proc.loadInstrument (juce::File (juce::String (argv[3])));
     if (argc > 4) proc.state.state.setProperty ("tab", juce::String (argv[4]).getIntValue(), nullptr);
-    if (argc > 5) proc.setTuning (tuning::factory()[(size_t) juce::jlimit (0, (int) tuning::factory().size() - 1, juce::String (argv[5]).getIntValue())]);
+    if (argc > 5 && juce::String (argv[5]) == "list") proc.state.state.setProperty ("controlList", true, nullptr);
+    else if (argc > 5) proc.setTuning (tuning::factory()[(size_t) juce::jlimit (0, (int) tuning::factory().size() - 1, juce::String (argv[5]).getIntValue())]);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
 
     juce::PNGImageFormat png;

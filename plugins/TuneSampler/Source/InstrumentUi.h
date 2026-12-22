@@ -82,6 +82,11 @@ public:
     std::map<int, std::vector<Binding>> midi;   // MIDI controller number: its bindings
     std::vector<KeyColour> keyColours;
     std::unique_ptr<fx::Chain> chain;
+    aria::Screen ariaScreen;       // an SFZ's own screen in its ARIA bank, if it has one
+
+    // For what is on that screen: a controller's value 0..1 as it is now, and moved through its control
+    int elementForCc(int cc) const;                       // -1 without one
+    double elementValue(int element, float ccValue) const;   // the control's value that gives it, or the nearest choice
 
     // Gives the elements their first values and fires their bindings (after the elements and targets are set)
     void start();
@@ -115,6 +120,6 @@ std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juc
 
 // An SFZ's own controllers and image; null if it has none. The controls of its ARIA screen come first, in the
 // screen's order, then the controllers only the SFZ names.
-std::unique_ptr<Model> fromSfz(const keymap::Controls&, const std::vector<aria::Control>& = {});
+std::unique_ptr<Model> fromSfz(const keymap::Controls&, const std::vector<aria::Control>& = {}, aria::Screen = {});
 
 } // namespace instui

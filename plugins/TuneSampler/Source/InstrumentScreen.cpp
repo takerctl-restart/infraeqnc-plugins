@@ -172,7 +172,235 @@ private:
     std::unique_ptr<juce::Component> control;
 };
 
+// A slider drawn from an image of its slot and one of its handle
+struct FaderLook : juce::LookAndFeel_V4
+{
+    juce::Image handle, slot;
+    int getSliderThumbRadius(juce::Slider& s) override
+    {
+        return std::max(1, (s.isVertical() ? handle.getHeight() : handle.getWidth()) / 2);
+    }
+    void drawLinearSlider(juce::Graphics& g, int, int, int, int, float pos, float, float, juce::Slider::SliderStyle, juce::Slider& s) override
+    {
+        const auto r = s.getLocalBounds().toFloat();
+        g.drawImage(slot, r, juce::RectanglePlacement::stretchToFit);
+        const juce::Point<float> at = s.isVertical() ? juce::Point<float>(r.getCentreX(), pos) : juce::Point<float>(pos, r.getCentreY());
+        g.drawImage(handle, handle.getBounds().toFloat().withCentre(at));
+    }
+};
+
+// A menu as ARIA draws it: its words alone, on its own colour
+struct PlainMenuLook : ix::LookAndFeel
+{
+    float textSize = 12.0f;
+    juce::Justification place { juce::Justification::centred };
+    void drawComboBox(juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& b) override
+    {
+        g.setColour(b.findColour(juce::ComboBox::backgroundColourId));
+        g.fillRect(0, 0, w, h);
+        if (b.isMouseOver(true))
+        {
+            g.setColour(b.findColour(juce::ComboBox::textColourId).withAlpha(0.5f));
+            g.drawRect(0, 0, w, h);
+        }
+    }
+    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(juce::FontOptions(textSize)); }
+    void positionComboBoxText(juce::ComboBox& b, juce::Label& l) override
+    {
+        l.setBounds(b.getLocalBounds());
+        l.setBorderSize({ 0, 2, 0, 2 });
+        l.setMinimumHorizontalScale(0.7f);
+        l.setFont(getComboBoxFont(b));
+        l.setJustificationType(place);
+    }
+};
+
+float letterHeight(const aria::Part& p) { return p.small ? 10.5f : 11.5f; }
+
 } // namespace
+
+// ---------------------------------------------------------------- an SFZ's screen in its ARIA bank
+
+class InstrumentScreen::AriaCanvas : public juce::Component
+{
+public:
+    AriaCanvas(SamplerProcessor& p, instui::Model& m) : proc(p), model(m)
+    {
+        const auto& screen = m.ariaScreen;
+        setSize(screen.width, screen.height);
+        setInterceptsMouseClicks(false, true);
+        for (const auto& part : screen.parts)
+        {
+            Shown s;
+            s.part = &part;
+            if (part.picture != juce::File())
+                s.picture = juce::ImageCache::getFromFile(part.picture);
+            s.element = part.cc >= 0 ? m.elementForCc(part.cc) : -1;
+            add(s);
+            shown.push_back(std::move(s));
+        }
+    }
+
+    // Every picture the screen asks for could be read
+    static bool complete(const aria::Screen& screen)
+    {
+        using P = aria::Part;
+        return !screen.parts.empty() && std::all_of(screen.parts.begin(), screen.parts.end(), [](const P& p) {
+            auto good = [](const juce::File& f) { return juce::ImageCache::getFromFile(f).isValid(); };
+            return p.kind == P::text || p.kind == P::menu || (good(p.picture) && (p.kind != P::slider || good(p.slot)));
+        });
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colours::black);
+        for (const auto& s : shown)
+        {
+            const auto& p = *s.part;
+            if (p.kind == aria::Part::image)
+            {
+                g.setOpacity(1.0f);
+                g.drawImage(s.picture, p.box, juce::RectanglePlacement::stretchToFit);
+            }
+            else if (p.kind == aria::Part::text)
+            {
+                g.setColour(p.ink);
+                g.setFont(juce::FontOptions(letterHeight(p)));
+                g.drawFittedText(p.words, p.box.toNearestInt(), p.place, 1, 0.7f);
+            }
+        }
+    }
+
+    // The controls follow their values, whoever moved them
+    void follow()
+    {
+        for (auto& s : shown)
+        {
+            if (s.component == nullptr || s.component->isMouseButtonDown(true))
+                continue;
+            const float v = model.ccValue(s.element);
+            if (s.slider != nullptr)
+                s.slider->setValue(v, juce::dontSendNotification);
+            else if (s.menu != nullptr)
+                s.menu->setSelectedId(nearest(s.part->choices, v) + 1, juce::dontSendNotification);
+            else if (s.button != nullptr && s.button->state != (v >= 0.5f ? 1 : 0))
+            {
+                s.button->state = v >= 0.5f ? 1 : 0;
+                s.button->repaint();
+            }
+        }
+    }
+
+private:
+    struct Shown
+    {
+        const aria::Part* part = nullptr;
+        juce::Image picture;
+        int element = -1;
+        std::unique_ptr<juce::LookAndFeel> look;   // outlives the component that uses it
+        std::unique_ptr<juce::Component> component;
+        juce::Slider* slider = nullptr;
+        juce::ComboBox* menu = nullptr;
+        StateButton* button = nullptr;
+    };
+
+    static int nearest(const std::vector<std::pair<juce::String, float>>& choices, float v)
+    {
+        int best = 0;
+        for (int i = 1; i < (int) choices.size(); ++i)
+            if (std::abs(choices[(size_t) i].second - v) < std::abs(choices[(size_t) best].second - v))
+                best = i;
+        return best;
+    }
+
+    void move(int element, float cc) { proc.setControl(element, 0, model.elementValue(element, cc)); }
+    void choose(int element, float cc)
+    {
+        proc.beginControl(element, 0);
+        move(element, cc);
+        proc.endControl(element, 0);
+    }
+
+    void add(Shown& s)
+    {
+        if (s.element < 0)
+            return;
+        const auto& p = *s.part;
+        const int element = s.element;
+        auto box = p.box.toNearestInt();
+        if (p.kind == aria::Part::knob || p.kind == aria::Part::slider)
+        {
+            auto slider = std::make_unique<juce::Slider>();
+            if (p.kind == aria::Part::knob)
+            {
+                box.setSize(s.picture.getWidth(), s.picture.getHeight() / p.frames);
+                slider->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+                auto look = std::make_unique<SkinLook>();
+                look->strip = s.picture;
+                look->frames = p.frames;
+                s.look = std::move(look);
+            }
+            else
+            {
+                slider->setSliderStyle(p.vertical ? juce::Slider::LinearVertical : juce::Slider::LinearHorizontal);
+                auto look = std::make_unique<FaderLook>();
+                look->handle = s.picture;
+                look->slot = juce::ImageCache::getFromFile(p.slot);
+                s.look = std::move(look);
+            }
+            slider->setLookAndFeel(s.look.get());
+            slider->setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+            slider->setRange(0.0, 1.0);
+            slider->setNumDecimalPlacesToDisplay(2);
+            slider->setDoubleClickReturnValue(true, model.targets[(size_t) element].first.value_or(0.0));
+            slider->onDragStart = [this, element] { proc.beginControl(element, 0); };
+            slider->onDragEnd = [this, element] { proc.endControl(element, 0); };
+            slider->onValueChange = [this, element, sp = slider.get()] { move(element, (float) sp->getValue()); };
+            s.slider = slider.get();
+            s.component = std::move(slider);
+        }
+        else if (p.kind == aria::Part::button)
+        {
+            // Two pictures, one over the other: off, on
+            auto b = std::make_unique<StateButton>();
+            b->names = { "Off", "On" };
+            b->imageStyle = true;
+            const int w = s.picture.getWidth(), h = s.picture.getHeight() / 2;
+            for (int i = 0; i < 2; ++i)
+                b->images.push_back({ s.picture.getClippedImage({ 0, i * h, w, h }), juce::Image(), juce::Image() });
+            if (box.isEmpty())
+                box.setSize(w, h);
+            b->onChoose = [this, element](int state) { choose(element, (float) state); };
+            s.button = b.get();
+            s.component = std::move(b);
+        }
+        else
+        {
+            auto m = std::make_unique<juce::ComboBox>();
+            auto look = std::make_unique<PlainMenuLook>();
+            look->textSize = letterHeight(p);
+            look->place = p.place;
+            s.look = std::move(look);
+            m->setLookAndFeel(s.look.get());
+            for (int i = 0; i < (int) p.choices.size(); ++i)
+                m->addItem(p.choices[(size_t) i].first, i + 1);
+            m->setColour(juce::ComboBox::textColourId, p.ink);
+            m->setColour(juce::ComboBox::backgroundColourId, p.back);
+            m->onChange = [this, element, part = &p, mp = m.get()] {
+                if (const int i = mp->getSelectedId() - 1; i >= 0)
+                    choose(element, part->choices[(size_t) i].second);
+            };
+            s.menu = m.get();
+            s.component = std::move(m);
+        }
+        s.component->setBounds(box);
+        addAndMakeVisible(*s.component);
+    }
+
+    SamplerProcessor& proc;
+    instui::Model& model;
+    std::vector<Shown> shown;
+};
 
 // ---------------------------------------------------------------- the drawing surface of a DecentSampler screen
 
@@ -295,12 +523,24 @@ bool InstrumentScreen::rebuild()
     scroller.setViewedComponent(nullptr, false);
     scroller.setVisible(false);
     rows.reset();
+    aria.reset();   // before the model it draws
     shownLoad = proc.loadCount();
     model = proc.screen();
+    drawable = model != nullptr && AriaCanvas::complete(model->ariaScreen);
     if (model == nullptr)
     {
         repaint();
         return false;
+    }
+    if (drawable && ownScreen)
+    {
+        aria = std::make_unique<AriaCanvas>(proc, *model);
+        addAndMakeVisible(*aria);
+        layout();
+        timerCallback();
+        startTimerHz(15);
+        repaint();
+        return true;
     }
     juce::Component* parent = this;
     if (!model->generic)
@@ -485,6 +725,15 @@ bool InstrumentScreen::rebuild()
     return true;
 }
 
+void InstrumentScreen::showOwnScreen(bool own)
+{
+    if (own == ownScreen)
+        return;
+    ownScreen = own;
+    if (drawable && !stale())
+        rebuild();
+}
+
 void InstrumentScreen::resized() { layout(); }
 
 void InstrumentScreen::layout()
@@ -492,13 +741,13 @@ void InstrumentScreen::layout()
     if (model == nullptr)
         return;
     const auto area = getLocalBounds().reduced(16);
-    if (canvas != nullptr)
+    if (auto* drawn = aria != nullptr ? (juce::Component*) aria.get() : canvas.get())
     {
         // The screen at its own size, scaled down (never up) to fit and centred
-        const float scale = std::min(1.0f, std::min((float) area.getWidth() / (float) model->width,
-                                                    (float) area.getHeight() / (float) model->height));
-        const float w = (float) model->width * scale, h = (float) model->height * scale;
-        canvas->setTransform(juce::AffineTransform::scale(scale).translated((float) area.getX() + ((float) area.getWidth() - w) * 0.5f,
+        const float scale = std::min(1.0f, std::min((float) area.getWidth() / (float) drawn->getWidth(),
+                                                    (float) area.getHeight() / (float) drawn->getHeight()));
+        const float w = (float) drawn->getWidth() * scale, h = (float) drawn->getHeight() * scale;
+        drawn->setTransform(juce::AffineTransform::scale(scale).translated((float) area.getX() + ((float) area.getWidth() - w) * 0.5f,
                                                                            (float) area.getY() + ((float) area.getHeight() - h) * 0.5f));
         return;
     }
@@ -546,6 +795,11 @@ void InstrumentScreen::timerCallback()
     // The controls follow their values (moved by the host, MIDI or another control) and their flags
     if (model == nullptr || stale())
         return;
+    if (aria != nullptr)
+    {
+        aria->follow();
+        return;
+    }
     bool drawn = false;
     for (int i = 0; i < (int) model->elements.size(); ++i)
     {

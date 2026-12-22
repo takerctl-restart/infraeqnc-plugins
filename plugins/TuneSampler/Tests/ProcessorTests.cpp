@@ -6,6 +6,7 @@
 #include "../Source/KeyMap.h"
 #include "../Source/Formats.h"
 #include <cstdlib>
+#include <functional>
 #include <cstdio>
 
 void hostTestSetup(juce::AudioProcessor&);
@@ -220,7 +221,7 @@ int main()
                   + rec[0].getFileName() + ", " + rec[1].getFileName() + "; " + juce::String(again.folders().size())
                   + " folder, after reopening");
 
-        const auto found = Library::instrumentsIn(kit);
+        const auto found = Library(root.getChildFile("library")).instrumentsIn(kit);
         const auto next = Library::neighbour(kit.getChildFile("c.sfz"), 1), prev = Library::neighbour(kit.getChildFile("a.sfz"), -1);
         check(found.size() == 4 && found[0].getFileName() == "a.sfz" && next.getFileName() == "a.sfz" && prev.getFileName() == "c.sfz",
               "Library folder: " + juce::String(found.size()) + " instruments found (with the one inside), after c comes "
@@ -263,6 +264,7 @@ int main()
         p->reset();
         play(*p, { juce::MidiMessage::controllerEvent(1, 0, 0), juce::MidiMessage::programChange(1, 0) });
         p->applyPendingProgram();
+        p->finishLoading();
         const double plain = frequency(play(*p, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100) }), 0);
         check(p->getCurrentProgram() == 0 && std::abs(plain - 440.0) < 1.0,
               juce::String::formatted("Program change 0: preset %d, %.1f Hz", p->getCurrentProgram(), plain));
@@ -272,6 +274,7 @@ int main()
         p->getStateInformation(saved);
         auto q = std::make_unique<SamplerProcessor>();
         q->setStateInformation(saved.getData(), (int) saved.getSize());
+        q->finishLoading();
         check(q->getCurrentProgram() == 1 && q->numRegions() == 1,
               "SoundFont state: opens again on preset " + juce::String(q->getCurrentProgram()));
 
@@ -473,7 +476,7 @@ int main()
             return b.getMagnitude(ch, 24000, 24000);
         };
         const bool uiLoaded = u->loadInstrument(uiPreset);
-        auto* screen = u->screen();
+        const auto screen = u->screen();
         const bool shape = screen != nullptr && screen->elements.size() == 5 && screen->width == 600
                            && screen->elements[1].slot == 0 && screen->elements[4].slot == 3 && screen->keyColours.size() == 1;
         const float full = level(69);
@@ -510,6 +513,7 @@ int main()
         u->getStateInformation(saved);
         auto v = make();
         v->setStateInformation(saved.getData(), (int) saved.getSize());
+        v->finishLoading();
         const bool restored = v->screen() != nullptr && std::abs(v->screen()->get(1) - 0.75) < 1e-6
                               && std::abs(v->screen()->get(4) - 1.0) < 1e-6;
         check(byMidi == 0.0 && std::abs(byHost - 0.25) < 1e-6 && std::abs(slot - 0.75f) < 1e-6f && restored,
@@ -523,7 +527,7 @@ int main()
                             "<region> sample=Samples/a.wav pitch_keycenter=69 loop_mode=loop_continuous volume=-40 volume_oncc20=40\n");
         auto o = make();
         o->loadInstrument(own);
-        auto* sfzScreen = o->screen();
+        const auto sfzScreen = o->screen();
         auto ownLevel = [&] {
             o->reset();
             return play(*o, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 127) }).getMagnitude(0, 24000, 24000);
@@ -566,7 +570,7 @@ int main()
         write("Programs/maps/b.sfz", "<region> sample=a.wav key=$KEY pitch_keycenter=69 loop_mode=loop_continuous volume=-40 volume_oncc21=40 locc22=64\n");
         auto q = make();
         q->loadInstrument(one);
-        auto* aria = q->screen();
+        const auto aria = q->screen();
         juce::StringArray names;
         if (aria != nullptr)
             for (const auto& e : aria->elements)
@@ -587,6 +591,114 @@ int main()
         check(loud > 0.1f && std::abs(first / loud - std::pow(10.0f, -30.0f / 20.0f)) < 0.005f && off < 1.0e-5f,
               juce::String::formatted("ARIA bank: $sample_dir found (%.2f), first value kept (%.4f, 0.0316), button off %.5f",
                                       loud, first / loud, off));
+        // Its screen as it is drawn: every part in place, two of them on one controller's control
+        const auto& drawn = aria->ariaScreen;
+        const auto knobs = std::count_if(drawn.parts.begin(), drawn.parts.end(), [](const aria::Part& a) { return a.kind == aria::Part::knob; });
+        check(drawn.width == 775 && drawn.parts.size() == 7 && knobs == 2 && aria->elementForCc(21) == 2
+                  && aria->elementValue(2, 0.9f) == 2.0 && aria->elementValue(3, 1.0f) == 1.0 && aria->elementForCc(99) < 0,
+              "ARIA screen: " + juce::String((int) drawn.parts.size()) + " parts to draw, each on its control");
+
+        // The same screen with its pictures there: its controls move the instrument, and follow it; the rows show the same
+        auto picture = [&](const juce::String& name, int w, int h) {
+            juce::FileOutputStream os(bank.getChildFile("GUI").getChildFile(name));
+            juce::PNGImageFormat().writeImageToStream(juce::Image(juce::Image::RGB, w, h, true, juce::SoftwareImageType()), os);
+        };
+        picture("knob.png", 30, 300);
+        picture("handle.png", 12, 6);
+        picture("slot.png", 12, 128);
+        picture("button.png", 30, 60);
+        write("GUI/drawn.xml", "<GUI w=\"775\" h=\"335\"><Knob param=\"200\" x=\"42\" y=\"50\" image=\"knob.png\" frames=\"10\"/>\n"
+                               "<Slider param=\"20\" x=\"100\" y=\"50\" w=\"12\" h=\"128\" orientation=\"vertical\" image_handle=\"handle.png\" image_bg=\"slot.png\"/>\n"
+                               "<OptionMenu param=\"21\" x=\"300\" y=\"50\" w=\"90\" h=\"18\"><OptionItem name=\"Soft\" value=\"0\"/><OptionItem name=\"Loud\" value=\"1.0\"/></OptionMenu>\n"
+                               "<OnOffButton param=\"22\" x=\"400\" y=\"50\" w=\"30\" h=\"30\" image=\"button.png\"/></GUI>\n");
+        write("Drawn.bank.xml", "<AriaBank name=\"Drawn\"><Define name=\"$sample_dir\" value=\"../Samples\"/>"
+                                "<AriaProgram name=\"Drawn\" gui=\"GUI/drawn.xml\"><AriaElement path=\"Drawn/one.sfz\"/></AriaProgram></AriaBank>");
+        bank.getChildFile("Programs").copyDirectoryTo(bank.getChildFile("Drawn"));
+        {
+            auto w = make();
+            w->loadInstrument(bank.getChildFile("Drawn/one.sfz"));
+            std::unique_ptr<juce::AudioProcessorEditor> ed(w->createEditor());
+            std::vector<juce::Slider*> sliders;
+            std::vector<juce::ComboBox*> menus;
+            std::function<void(juce::Component&)> look = [&](juce::Component& c) {
+                for (auto* child : c.getChildren())
+                {
+                    // On the instrument's own screen, a control stands on a surface of the screen's size
+                    if (c.getWidth() == 775 && c.getHeight() == 335)
+                    {
+                        if (auto* sl = dynamic_cast<juce::Slider*>(child)) sliders.push_back(sl);
+                        if (auto* cb = dynamic_cast<juce::ComboBox*>(child)) menus.push_back(cb);
+                    }
+                    look(*child);
+                }
+            };
+            look(*ed);
+            const bool found = sliders.size() == 2 && menus.size() == 1;
+            const auto m = w->screen();
+            const bool firsts = found && sliders[1]->getValue() == 1.0 && menus[0]->getSelectedId() == 1 && std::abs(m->ccValue(2) - 0.25f) < 1.0e-6f;
+            if (found)
+            {
+                sliders[1]->setValue(0.25, juce::sendNotificationSync);
+                menus[0]->setSelectedId(2, juce::sendNotificationSync);
+            }
+            const float slot = w->state.getRawParameterValue(ParamId::slot(1))->load();
+            check(firsts && std::abs(m->ccValue(1) - 0.25f) < 1.0e-6f && m->ccValue(2) == 1.0f && std::abs(slot - 0.25f) < 1.0e-6f
+                      && sliders[0]->getWidth() == 30 && sliders[0]->getHeight() == 30,
+                  juce::String::formatted("ARIA screen drawn: %d sliders, %d menu; the slider moves its controller to %.2f and its host "
+                                          "parameter to %.2f", (int) sliders.size(), (int) menus.size(), m->ccValue(1), slot));
+            // Another instrument while the editor shows this one's screen
+            w->loadInstrument(one);
+            ed.reset();
+        }
+        bank.getChildFile("Drawn.bank.xml").deleteFile();
+        bank.getChildFile("Drawn").deleteRecursively();
+
+        // The library lists what the bank lists, by its names
+        write("Programs/two.sfz", "<region> sample=../Samples/a.wav\n");
+        write("Elsewhere/own.sfz", "<region> sample=../Samples/a.wav\n");
+        Library lib(root.getChildFile("aria-library"));
+        juce::StringArray listed, inside;
+        for (const auto& f : lib.instrumentsIn(bank))
+            listed.add(f.getFileName() + "=" + lib.title(f).name + "/" + lib.title(f).from);
+        for (const auto& f : lib.instrumentsIn(bank.getChildFile("Programs")))
+            inside.add(f.getFileName());
+        check(listed.joinIntoString(",") == "own.sfz=own/Elsewhere,one.sfz=One/Test" && inside.joinIntoString(",") == "one.sfz"
+                  && Library::neighbour(one, 1) == one,
+              "ARIA library: " + listed.joinIntoString(",") + "; in Programs " + inside.joinIntoString(","));
+
+        // Read in the background: a bounce has its first note, a save meanwhile (or while the file is missing) keeps
+        // the controls, and of two asked for in a row the last one plays
+        q->setControl(3, 0, 1.0);
+        q->setControl(1, 0, 0.625);
+        q->setControl(2, 0, 2.0);
+        juce::MemoryBlock saved, again;
+        q->getStateInformation(saved);
+        auto restore = [&](SamplerProcessor& to, const juce::MemoryBlock& from) { to.setStateInformation(from.getData(), (int) from.getSize()); };
+        auto bounce = make();
+        bounce->setNonRealtime(true);
+        restore(*bounce, saved);
+        const float start = play(*bounce, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 127) }).getMagnitude(0, 0, 2400);
+        auto quick = make();
+        restore(*quick, saved);
+        quick->getStateInformation(again);
+        auto after = make();
+        restore(*after, again);
+        const bool kept = after->finishLoading() && std::abs(after->screen()->get(1) - 0.625) < 1.0e-6;
+        const auto away = one.getSiblingFile("away.sfz");
+        one.moveFileTo(away);
+        restore(*quick, saved);
+        const bool missing = !quick->finishLoading();
+        quick->getStateInformation(again);
+        away.moveFileTo(one);
+        restore(*after, again);
+        const bool back = after->finishLoading() && after->screen() != nullptr && std::abs(after->screen()->get(1) - 0.625) < 1.0e-6;
+        after->openInstrument(one);
+        after->openInstrument(bank.getChildFile("Elsewhere/own.sfz"));
+        after->finishLoading();
+        check(start > 0.1f && kept && missing && back && after->instrumentFile().getFileName() == "own.sfz" && after->screen() == nullptr,
+              juce::String::formatted("Loading: a bounce sounds from its start (%.2f), controls kept in a save meanwhile %d, "
+                                      "over a missing file %d, the last one asked for plays", start, (int) kept, (int) back));
+
         const auto keys = keymap::scan(one);
         check(keys[69] == keymap::plays && keys[60] == keymap::none, "Key band: an #include inside an #include counts from the opened file");
         }

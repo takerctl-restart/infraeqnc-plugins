@@ -22,7 +22,25 @@ static int listControls(int argc, char** argv)
     p.setNonRealtime(true);
     p.prepareToPlay(rate, block);
     const auto start = juce::Time::getMillisecondCounterHiRes();
-    if (!p.loadInstrument(juce::File(juce::String(argv[2])), 0, 0))
+    p.openInstrument(juce::File(juce::String(argv[2])), 0, 0);
+    std::printf("asking for it took %.1f ms; ", juce::Time::getMillisecondCounterHiRes() - start);
+    {
+        // The audio thread's side of it, as while playing live
+        p.setNonRealtime(false);
+        juce::AudioBuffer<float> buf(2, block);
+        juce::MidiBuffer none;
+        double slowest = 0.0;
+        while (p.isLoading())
+        {
+            const auto t = juce::Time::getMillisecondCounterHiRes();
+            p.processBlock(buf, none);
+            slowest = std::max(slowest, juce::Time::getMillisecondCounterHiRes() - t);
+            juce::Thread::sleep(1);
+        }
+        p.setNonRealtime(true);
+        std::printf("the slowest block meanwhile %.2f ms\n", slowest);
+    }
+    if (!p.finishLoading())
     {
         std::puts("could not load the instrument");
         return 1;
@@ -81,7 +99,7 @@ static int listControls(int argc, char** argv)
             std::printf(" %s", o.c_str());
         std::puts("");
     }
-    auto* m = p.screen();
+    const auto m = p.screen();
     for (int i = 0; m != nullptr && i < (int) m->elements.size(); ++i)
     {
         const auto& e = m->elements[(size_t) i];
