@@ -301,23 +301,8 @@ void TuningPanel::paint(juce::Graphics& g)
         g.drawText(tuning::noteName(root + i), juce::Rectangle<float>(x(100.0 * i) - 20.0f, r.getBottom() - 22.0f, 40.0f, 16.0f),
                    juce::Justification::centred);
     }
-    std::vector<double> marks;
-    if (shown.mode == tuning::chord)
-        for (int i = 0; i <= 12; ++i)
-            marks.push_back(tuning::justInterval(i, shown.harmonicSeventh));
-    else
-    {
-        const int k0 = 60 + root;
-        for (int i = 0; i <= 96; ++i)
-        {
-            const double c = shown.keyCents(k0 + i) - shown.keyCents(k0);
-            if (c > 1200.5)
-                break;
-            marks.push_back(c);
-        }
-    }
     g.setColour(lampOn);
-    for (double c : marks)
+    for (double c : tuning::octaveMarks(shown))
         if (c >= -0.5 && c <= 1200.5)
             g.fillRect(x(c) - 1.0f, r.getY() + 12.0f, 2.0f, 14.0f);
 }

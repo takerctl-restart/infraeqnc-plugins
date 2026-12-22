@@ -2,7 +2,6 @@
 #include "PluginEditor.h"
 #include "infraeqnc/State.h"
 #include "Library.h"
-#include "Formats.h"
 
 const juce::Identifier SamplerProcessor::kFileProperty { "instrument" }, SamplerProcessor::kBankProperty { "bank" },
     SamplerProcessor::kProgramProperty { "program" };
@@ -37,8 +36,6 @@ SamplerProcessor::SamplerProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this, nullptr, "Sampler", createLayout())
 {
-    sounding.fill(-1);
-    heldCents.fill(-1.0);
     state.addParameterListener(ParamId::voices, this);
     for (int i = 0; i < instui::numSlots; ++i)
         state.addParameterListener(ParamId::slot(i), this);
@@ -56,6 +53,11 @@ SamplerProcessor::~SamplerProcessor()
     if (loader.joinable())
         loader.join();
     cancelPendingUpdate();
+}
+
+sampler::Common SamplerProcessor::common() const
+{
+    return { (int) value(ParamId::transpose), value(ParamId::velocity), value(ParamId::pan), value(ParamId::width), value(ParamId::output) };
 }
 
 void SamplerProcessor::parameterChanged(const juce::String& id, float)
@@ -204,26 +206,14 @@ void SamplerProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     std::lock_guard<std::mutex> lock(synthLock);
     rate = sampleRate;
     maxBlock = std::max(1, samplesPerBlock);
-    live->synth.setSampleRate((float) sampleRate);
-    live->synth.setSamplesPerBlock(maxBlock);
     keyboardState.reset();
-    for (auto* s : { &panSm, &widthSm, &gainSm })
-        s->reset(sampleRate, 0.02);
-    panSm.setCurrentAndTargetValue(value(ParamId::pan));
-    widthSm.setCurrentAndTargetValue(value(ParamId::width));
-    gainSm.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(value(ParamId::output), -48.0f));
-    if (live->model != nullptr)
-        live->model->chain->prepare(sampleRate, maxBlock);
+    player.prepare(*live, rate, maxBlock, common());
 }
 
 void SamplerProcessor::reset()
 {
     std::lock_guard<std::mutex> lock(synthLock);
-    live->synth.allSoundOff();
-    sounding.fill(-1);
-    heldCents.fill(-1.0);
-    if (live->model != nullptr)
-        live->model->chain->reset();
+    player.silence(*live);
 }
 
 void SamplerProcessor::setTuning(const tuning::Settings& t)
@@ -231,23 +221,12 @@ void SamplerProcessor::setTuning(const tuning::Settings& t)
     {
         std::lock_guard<std::mutex> lock(synthLock);
         tuningSettings = t;
-        applyTuning(live->synth);
+        player.setTuning(*live, t);
     }
     auto old = state.state.getChildWithName(t.toTree().getType());
     if (old.isValid())
         state.state.removeChild(old, nullptr);
     state.state.appendChild(t.toTree(), nullptr);
-}
-
-void SamplerProcessor::applyTuning(sfz::Sfizz& synth)
-{
-    const auto& t = tuningSettings;
-    synth.loadScalaString(t.sclText().toStdString());
-    synth.setScalaRootKey(t.rootKey());
-    synth.setTuningFrequency((float) t.key69Frequency());
-    a4Shift = 1200.0 * std::log2(t.a4 / 440.0);
-    chordSeventh = t.harmonicSeventh;
-    chordMode = t.mode == tuning::chord;
 }
 
 void SamplerProcessor::request(const juce::File& file, int bank, int program, const juce::String& controls)
@@ -282,7 +261,7 @@ void SamplerProcessor::request(const juce::File& file, int bank, int program, co
         // Both, so that saving meanwhile sees the values that belong to the file asked for
         std::scoped_lock lock(synthLock, jobLock);
         savedControls = controls;
-        waiting = Job { file, bank, program, controls, ++requested };
+        waiting = Job { { file, bank, program, controls }, ++requested };
         if (!loader.joinable())
             loader = std::thread([this] { runLoader(); });
     }
@@ -328,23 +307,6 @@ void SamplerProcessor::load(const Job& job)
     static std::mutex oneAtATime;
     std::lock_guard<std::mutex> alone(oneAtATime);
 
-    const auto& file = job.file;
-    auto play = file;
-    std::unique_ptr<instui::Model> screen;
-    aria::Program ariaProgram;
-    if (isSoundFont(file))
-        play = file.existsAsFile() ? sf2::toSfz(file, job.bank, job.program, Library::cacheDir()) : juce::File();
-    else if (formats::isDecentSampler(file))
-        play = formats::decentSampler(file, Library::cacheDir(), &screen);
-    else if (formats::isAudio(file))
-        play = formats::audioFiles(file, Library::cacheDir());
-    else if (play.existsAsFile())
-    {
-        // An SFZ written by its maker, not one written here
-        ariaProgram = aria::find(play);
-        screen = instui::fromSfz(keymap::controls(play, ariaProgram.defines), aria::controls(ariaProgram.gui),
-                                 aria::screen(ariaProgram.gui));
-    }
     double toRate = 0.0;
     int toBlock = 0;
     {
@@ -352,32 +314,7 @@ void SamplerProcessor::load(const Job& job)
         toRate = rate;
         toBlock = maxBlock;
     }
-    auto next = std::make_shared<Loaded>();
-    auto& synth = next->synth;
-    synth.setSampleRate((float) toRate);
-    synth.setSamplesPerBlock(toBlock);
-    synth.setNumVoices((int) value(ParamId::voices));
-    for (const auto& [name, text] : ariaProgram.defines)
-        synth.addExternalDefinition(name.substring(1).toStdString(), text.toStdString());   // sfizz's names have no $
-    next->ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
-    if (next->ok)
-    {
-        next->regions = synth.getNumRegions();
-        next->keys = keymap::scan(play, ariaProgram.defines);
-        next->model = std::move(screen);
-    }
-    if (auto* m = next->model.get())
-    {
-        m->chain->prepare(toRate, toBlock);
-        // A project's saved values for this instrument's controls
-        const auto saved = juce::StringArray::fromTokens(job.controls, " ", "");
-        if ((size_t) saved.size() == m->elements.size() * 2)
-            for (int i = 0; i < (int) m->elements.size(); ++i)
-                if (m->elements[(size_t) i].interactive())
-                    for (int axis = 0; axis < (m->elements[(size_t) i].kind == instui::Kind::xypad ? 2 : 1); ++axis)
-                        m->set(i, axis, saved[i * 2 + axis].getDoubleValue());
-        next->sent.assign(m->targets.size(), -1.0f);
-    }
+    auto next = sampler::read(job.source, Library::cacheDir(), toRate, toBlock, (int) value(ParamId::voices));
 
     // The one before goes with `next` at the end of this function, not on the audio thread (or with the editor's)
     std::scoped_lock lock(synthLock, jobLock);
@@ -385,17 +322,15 @@ void SamplerProcessor::load(const Job& job)
         return;   // another was asked for meanwhile
     if (rate != toRate || maxBlock != toBlock)
     {
-        synth.setSampleRate((float) rate);
-        synth.setSamplesPerBlock(maxBlock);
+        next->synth.setSampleRate((float) rate);
+        next->synth.setSamplesPerBlock(maxBlock);
         if (next->model != nullptr)
             next->model->chain->prepare(rate, maxBlock);
     }
-    synth.setNumVoices((int) value(ParamId::voices));
-    applyTuning(synth); // a new instrument starts from sfizz's own tuning
+    next->synth.setNumVoices((int) value(ParamId::voices));
+    player.setTuning(*next, tuningSettings); // a new instrument starts from sfizz's own tuning
     std::swap(live, next);
-    sounding.fill(-1);
-    heldCents.fill(-1.0);
-    freewheeling = false;
+    player.forgetNotes();
     if (live->ok)
         savedControls.clear();
     installed.store(job.number);
@@ -403,7 +338,7 @@ void SamplerProcessor::load(const Job& job)
 
 void SamplerProcessor::showLoaded()
 {
-    std::shared_ptr<Loaded> now;
+    std::shared_ptr<sampler::Instrument> now;
     {
         std::lock_guard<std::mutex> lock(synthLock);
         now = live;
@@ -434,120 +369,21 @@ void SamplerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     std::unique_lock<std::mutex> lock(synthLock, std::try_to_lock);
     if (!lock.owns_lock())
         return;
-    auto& synth = live->synth;
-    auto& sent = live->sent;
-    auto* model = live->model.get();
 
     // Rendering offline (a bounce), sfizz waits for the parts of the samples it reads from disk in the background
     // instead of leaving gaps; playing live it must not wait
-    if (isNonRealtime() != freewheeling)
-    {
-        freewheeling = isNonRealtime();
-        freewheeling ? synth.enableFreeWheeling() : synth.disableFreeWheeling();
-    }
+    player.setFreewheeling(*live, isNonRealtime());
 
     // The instrument's controls: host parameters moved meanwhile
     if (const auto dirty = dirtySlots.exchange(0); dirty != 0)
         for (int slot = 0; slot < instui::numSlots; ++slot)
             if ((dirty >> slot) & 1u)
-                applySlot(model, slot);
-    // What the controls move inside the sound reaches sfizz as controllers, before this block's notes
-    for (size_t t = 0; t < sent.size(); ++t)
-        if (const float v = model->ccValue((int) t); v != sent[t])
-        {
-            synth.hdcc(0, model->targets[t].cc, v);
-            sent[t] = v;
-        }
-
-    const int transpose = (int) value(ParamId::transpose);
-    const float sense = value(ParamId::velocity);
-    for (const auto m : midi)
+                applySlot(live->model.get(), slot);
+    player.process(*live, buffer, midi, common());
+    if (const int program = player.takeProgram(); program >= 0)
     {
-        const auto& msg = m.getMessage();
-        const int at = juce::jlimit(0, n - 1, m.samplePosition);
-        if (msg.isNoteOn())
-        {
-            // A note keeps the key it started on, so it stops even if Transpose moved meanwhile
-            const int in = msg.getNoteNumber(), key = juce::jlimit(0, 127, in + transpose);
-            if (sounding[(size_t) in] >= 0)
-            {
-                synth.hdNoteOff(at, sounding[(size_t) in], 0.0f);
-                heldCents[(size_t) sounding[(size_t) in]] = -1.0;
-            }
-            sounding[(size_t) in] = key;
-            if (chordMode)
-            {
-                // Tuned justly against the lowest note held, as that note sounds; alone, equal temperament.
-                // sfizz fixes a note's pitch when it starts, so moving the reference here leaves the others alone.
-                int low = -1;
-                for (int k = 0; k < 128 && low < 0; ++k)
-                    if (heldCents[(size_t) k] >= 0.0)
-                        low = k;
-                const double target = low < 0 ? 100.0 * key + a4Shift.load()
-                                              : heldCents[(size_t) low] + tuning::justInterval(key - low, chordSeventh);
-                heldCents[(size_t) key] = target;
-                synth.setTuningFrequency((float) (440.0 * std::pow(2.0, (target - 100.0 * key) / 1200.0)));
-            }
-            synth.hdNoteOn(at, key, 1.0f - sense * (1.0f - msg.getFloatVelocity()));
-        }
-        else if (msg.isNoteOff())
-        {
-            const int in = msg.getNoteNumber();
-            if (sounding[(size_t) in] >= 0)
-            {
-                synth.hdNoteOff(at, sounding[(size_t) in], msg.getFloatVelocity());
-                heldCents[(size_t) sounding[(size_t) in]] = -1.0;
-            }
-            sounding[(size_t) in] = -1;
-        }
-        else if (msg.isController())
-        {
-            // Bank select: the high byte names the bank (as SoundFont players read it), else the low one
-            if (msg.getControllerNumber() == 0)
-                bankSelect = msg.getControllerValue();
-            else if (msg.getControllerNumber() == 32 && bankSelect == 0)
-                bankSelect = msg.getControllerValue();
-            synth.cc(at, msg.getControllerNumber(), msg.getControllerValue());
-            if (model != nullptr && model->listensTo(msg.getControllerNumber()))
-                model->midiController(msg.getControllerNumber(), msg.getControllerValue());
-        }
-        else if (msg.isProgramChange())
-        {
-            pendingProgram = bankSelect * 128 + msg.getProgramChangeNumber();
-            triggerAsyncUpdate();
-        }
-        else if (msg.isPitchWheel())
-            synth.pitchWheel(at, msg.getPitchWheelValue() - 8192);
-        else if (msg.isChannelPressure())
-            synth.channelAftertouch(at, msg.getChannelPressureValue());
-        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-        {
-            synth.allSoundOff();
-            sounding.fill(-1);
-            heldCents.fill(-1.0);
-        }
-    }
-
-    // sfizz renders up to its block size at a time
-    float* out[2] = { buffer.getWritePointer(0), buffer.getWritePointer(1) };
-    for (int pos = 0; pos < n; pos += maxBlock)
-    {
-        const int len = std::min(maxBlock, n - pos);
-        float* part[2] = { out[0] + pos, out[1] + pos };
-        synth.renderBlock(part, (size_t) len, 1);
-    }
-    if (model != nullptr)
-        model->chain->process(buffer, n);
-    // Width narrows the two sides towards their middle; Pan then turns one side down (a balance)
-    panSm.setTargetValue(value(ParamId::pan));
-    widthSm.setTargetValue(value(ParamId::width));
-    gainSm.setTargetValue(juce::Decibels::decibelsToGain(value(ParamId::output), -48.0f));
-    for (int i = 0; i < n; ++i)
-    {
-        const float w = widthSm.getNextValue(), p = panSm.getNextValue(), g = gainSm.getNextValue();
-        const float mid = 0.5f * (out[0][i] + out[1][i]), side = 0.5f * (out[0][i] - out[1][i]) * w;
-        out[0][i] = (mid + side) * g * std::min(1.0f, 1.0f - p);
-        out[1][i] = (mid - side) * g * std::min(1.0f, 1.0f + p);
+        pendingProgram = program;
+        triggerAsyncUpdate();
     }
 }
 
@@ -561,13 +397,7 @@ void SamplerProcessor::getStateInformation(juce::MemoryBlock& destData)
         std::lock_guard<std::mutex> lock(synthLock);
         juce::String text = savedControls;
         if (const auto* model = live->model.get(); model != nullptr && !isLoading())
-        {
-            juce::StringArray values;
-            for (int i = 0; i < (int) model->elements.size(); ++i)
-                for (int axis = 0; axis < 2; ++axis)
-                    values.add(juce::String(model->get(i, axis), 6));
-            text = values.joinIntoString(" ");
-        }
+            text = sampler::controlValues(*model);
         if (text.isNotEmpty())
         {
             juce::ValueTree controls(kControls);

@@ -2,12 +2,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
-#include <sfizz.hpp>
 #include "SoundFont.h"
-#include "KeyMap.h"
-#include "Tuning.h"
-#include "InstrumentUi.h"
-#include <array>
+#include "Player.h"
 #include <atomic>
 #include <condition_variable>
 #include <memory>
@@ -73,7 +69,7 @@ public:
         openInstrument(file, bank, program);
         return finishLoading();
     }
-    static bool isSoundFont(const juce::File& f) { return f.hasFileExtension("sf2;sf3"); }
+    static bool isSoundFont(const juce::File& f) { return sampler::isSoundFont(f); }
     // The loaded SoundFont's presets (message thread), and the one playing as (bank, program); -1 without one
     const std::vector<sf2::Preset>& soundFontPresets() const { return presets; }
     int currentPresetIndex() const;
@@ -110,20 +106,13 @@ private:
     void parameterChanged(const juce::String& id, float) override;
     void handleAsyncUpdate() override;
 
-    // An instrument ready to play. The loading thread makes one and puts it in place of the one playing.
-    struct Loaded
-    {
-        sfz::Sfizz synth;
-        std::shared_ptr<instui::Model> model;   // the editor may hold it a little longer
-        std::vector<float> sent;   // each target's controller value as last given to sfizz
-        keymap::Keys keys {};
-        int regions = 0;
-        bool ok = false;
-    };
-    std::shared_ptr<Loaded> live { std::make_shared<Loaded>() };   // the one playing (under synthLock)
-    std::shared_ptr<Loaded> shown { live };                        // the one the editor shows (message thread)
+    // The loading thread reads an instrument and puts it in place of the one playing
+    std::shared_ptr<sampler::Instrument> live { std::make_shared<sampler::Instrument>() };   // the one playing (under synthLock)
+    std::shared_ptr<sampler::Instrument> shown { live };                                     // the one the editor shows (message thread)
+    sampler::Player player;          // under synthLock
+    sampler::Common common() const;  // the parameters it plays with
 
-    struct Job { juce::File file; int bank = -1, program = -1; juce::String controls; int number = 0; };
+    struct Job { sampler::Source source; int number = 0; };
     void request(const juce::File&, int bank, int program, const juce::String& controls);
     void runLoader();                // the loading thread
     void load(const Job&);
@@ -136,19 +125,10 @@ private:
     bool quit = false;               // under jobLock
     std::atomic<int> requested { 0 }, installed { 0 };   // the numbers of the last job asked for and put in place
 
-    std::array<int, 128> sounding {};   // the note each incoming note started (Transpose may move while it is held)
-    juce::SmoothedValue<float> panSm, widthSm, gainSm;
     std::mutex synthLock;            // over the live instrument and its settings; never held while one is read
-    bool freewheeling = false;       // audio thread only
-    int bankSelect = 0;              // audio thread: the bank chosen by MIDI controllers 0 and 32
     std::atomic<int> pendingProgram { -1 };   // bank * 128 + program from MIDI, waiting for the message thread
     std::vector<sf2::Preset> presets;
-    void applyTuning(sfz::Sfizz&);   // under synthLock
     tuning::Settings tuningSettings; // changed under synthLock, on the message thread
-    // Chord: read by the audio thread
-    std::atomic<bool> chordMode { false }, chordSeventh { false };
-    std::atomic<double> a4Shift { 0.0 };   // cents
-    std::array<double, 128> heldCents {};  // audio thread: the pitch each held key started with (cents above key 0), or -1
     int loads = 0, shownNumber = 0;
     std::atomic<juce::uint32> dirtySlots { 0 };   // host parameters moved off the message thread
     // Saved control values of an instrument not there yet: being read, or its file is missing (under synthLock)

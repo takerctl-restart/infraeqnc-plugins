@@ -9,6 +9,7 @@
 | FineTune | 基準ピッチと平均律の段、セントで指定する、長さとタイミングを変えないピッチシフター |
 | SpacePan | 頭と部屋の音の伝わり方をまねて、音源の位置と響きを決めるパン兼リバーブ |
 | ClearDrive | 帯域ごとに歪ませ、キャビネットの特性も組み込んだエレキギター用の歪みエフェクター |
+| TuneSampler | SFZ、SoundFont、DecentSampler の音源を同じ画面で鳴らし、音律も変えられるサンプラー |
 
 ビルド済みの zip は [Releases](../../releases) から入手できます。
 
@@ -17,6 +18,7 @@
 ```
 plugins/<Name>/Source/<Name>DSP.h   音の処理（JUCE に依存しない C++。VST3 とデモの両方で使う）
 plugins/<Name>/Source/dsp/          SpacePan と ClearDrive の音の処理（同じく JUCE に依存しない）
+plugins/TuneSampler/Source/Player.*  音源の読み込みと演奏（sfizz と JUCE の一部を使う。VST3 とデモの両方で使う）
 plugins/<Name>/Source/Plugin*.cpp   JUCE のプラグイン本体と画面
 plugins/<Name>/Tests/               DSP の数値テストと、スナップショット画像を作る道具
 shared/infraeqnc/                   infraeqnc のプラグインに共通の見た目（LookAndFeel）、ベクトルスコープ、値の入力
@@ -27,10 +29,13 @@ tools/make-og.mjs                   SNS で共有したときの画像（site/as
 site/                               デモサイト（静的なファイルだけで動く）
 site/assets/ui-<name>.js            独自の画面を持つプラグインのデモ画面（manifest.json の ui で読み込む）
 wasm/                               DSP を WebAssembly に変換するラッパーとスクリプト
+site/tunesampler/                   TuneSampler のデモの画面とスクリプト、見本の音源
+wasm/tunesampler/                   TuneSampler を WebAssembly に変換する CMake の設定
+tools/pack-demo-instruments.py      TuneSampler のデモの見本の音源を、原作（CC0）から縮めて作る
 docs/adr/                           設計の判断の記録
 ```
 
-デモの音は、プラグインと同じ `*DSP.h` や `Source/dsp` を WebAssembly に変換したものが出しています。ブラウザ用に書き直した近似ではありません。
+デモの音は、プラグインと同じ `*DSP.h` や `Source/dsp` を WebAssembly に変換したものが出しています。ブラウザ用に書き直した近似ではありません。TuneSampler だけは sfizz と JUCE の一部を使うので、専用の CMake の設定で変換します。sfizz と JUCE をブラウザの中で動かすための小さな変更は `wasm/tunesampler/patch.cmake` にあります。
 
 デモの画面の色は `site/assets/style.css` の `--ix-*` で、`shared/infraeqnc/InfraeqncLookAndFeel.h` と同じ値にそろえています。片方を変えたら、もう片方も合わせてください。
 
@@ -49,7 +54,7 @@ zip は `build/dist/` に出ます。出力先は `VST3_ZIP_DIR` で変えられ
 ### デモサイト
 
 ```
-bash wasm/build.sh                 # DSP を site/<name>/<name>.wasm に変換（Emscripten が必要）
+bash wasm/build.sh                 # DSP を site/<name>/<name>.wasm に変換（Emscripten と CMake が必要）
 python -m http.server 8741 --directory site
 ```
 
@@ -61,6 +66,7 @@ WebAssembly と、同じ DSP を普通の C++ でビルドしたものの出力�
 cmake -S wasm/equiv -B build-equiv
 cmake --build build-equiv --config Release
 node wasm/equiv/check.mjs build-equiv
+node wasm/equiv/tunesampler.mjs    # TuneSampler は、作った音源を鳴らして高さや音量を確かめる
 ```
 
 ## 配信と公開
@@ -83,5 +89,6 @@ Cloudflare の設定は `wrangler.jsonc` です。配信のしくみを選んだ
 このリポジトリのコードは [MIT License](LICENSE) です。MIT のコードは AGPLv3 の作品に組み込めるので、プラグインのソースとしてもそのまま使えます。
 
 - 改変したプラグインを配る場合は、AGPLv3 に従ってソースを公開してください。JUCE の商用ライセンスを持っている場合は、そちらの条件でも配れます。
-- プラグインに含まれる JUCE の部品（zlib、libpng、jpeglib、HarfBuzz、SheenBidi）と VST3 SDK のライセンスは、ビルドのときに JUCE から集めて zip の `THIRD_PARTY_NOTICES.txt` に書き出します（`cmake/Vst3Package.cmake`）。
+- プラグインに含まれる JUCE の部品（zlib、libpng、jpeglib、HarfBuzz、SheenBidi）と VST3 SDK のライセンスは、ビルドのときに JUCE から集めて zip の `THIRD_PARTY_NOTICES.txt` に書き出します（`cmake/Vst3Package.cmake`）。TuneSampler に含まれる sfizz とその部品の分は `cmake/SfizzNotices.cmake` が集めます。
+- TuneSampler のデモの見本の音源は Karoryfer Lecolds の [War Tuba](https://github.com/sfzinstruments/karoryfer.war-tuba) と [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar) から作ったもので、どちらも CC0 です。
 - VST は Steinberg Media Technologies GmbH の登録商標です。

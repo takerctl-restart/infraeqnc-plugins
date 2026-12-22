@@ -88,7 +88,7 @@ struct SoundFontFile
                     else if (memcmp(type, "pdta", 4) == 0 && subSize < (64 << 20))
                     {
                         juce::MemoryBlock data;
-                        if (in.readIntoMemoryBlock(data, (juce::ssize_t) subSize) != (size_t) subSize)
+                        if (in.readIntoMemoryBlock(data, (juce::int64) subSize) != (size_t) subSize)
                             return false;
                         readPdta(juce::String(sub, 4), static_cast<const char*>(data.getData()), (size_t) subSize);
                     }
@@ -255,7 +255,7 @@ juce::File toSfz(const juce::File& f, int bank, int program, const juce::File& c
             return {};
         juce::MemoryBlock data;
         in.setPosition(sf.smplOffset + from);
-        if (in.readIntoMemoryBlock(data, (juce::ssize_t) (to - from)) != (size_t) (to - from))
+        if (in.readIntoMemoryBlock(data, (juce::int64) (to - from)) != (size_t) (to - from))
             return {};
         if (ogg)
             file.replaceWithData(data.getData(), data.getSize());

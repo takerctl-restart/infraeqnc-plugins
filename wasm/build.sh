@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile each plugin's DSP header (the same file the VST3 uses) to a standalone .wasm
+# Compile each plugin's DSP (the same files the VST3 uses) to the .wasm
 # that the demo page's AudioWorklet loads.  Usage:  bash wasm/build.sh
 #
 # Finds em++ in this order: on PATH (CI), $EMSDK, then ../../lib/emsdk next to this repo.
@@ -30,3 +30,19 @@ build finetune FineTune
 build relativecomp RelativeComp
 build spacepan SpacePan
 build cleardrive ClearDrive
+
+# TuneSampler: the plugin's sources over sfizz and parts of JUCE, so it has a CMake project of its own.
+# Needs cmake, and ninja or make ($CMAKE and $NINJA name them when they are not on PATH).
+cm="${CMAKE:-cmake}"
+if [ -n "${NINJA:-}" ]; then make=(-G Ninja "-DCMAKE_MAKE_PROGRAM=$NINJA")
+elif command -v ninja > /dev/null 2>&1; then make=(-G Ninja)
+else make=(-G "Unix Makefiles"); fi
+em_dir="$(dirname "$(command -v "$emxx")")"
+mkdir -p "$site/tunesampler"
+(
+  cd "$repo"
+  "$cm" -S wasm/tunesampler -B build-wasm "${make[@]}" -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_TOOLCHAIN_FILE=$em_dir/cmake/Modules/Platform/Emscripten.cmake"
+  "$cm" --build build-wasm --parallel
+)
+echo "built tunesampler.wasm ($(wc -c < "$site/tunesampler/tunesampler.wasm") bytes)"

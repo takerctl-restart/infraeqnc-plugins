@@ -54,6 +54,9 @@ juce::String writeScl(const juce::String& description, const std::vector<double>
 // The cents a new note gets above (or below) the lowest note held, for Chord
 double justInterval(int semitones, bool harmonicSeventh);
 
+// One octave as the Tuning tab draws it: each step in cents from the root
+std::vector<double> octaveMarks(const Settings&);
+
 // The factory presets, in list order
 std::vector<Settings> factory();
 

@@ -34,6 +34,7 @@ juce_add_plugin(TuneSampler
 
 set(SAMPLER_SOURCES
     Source/PluginProcessor.cpp
+    Source/Player.cpp
     Source/PluginEditor.cpp
     Source/Library.cpp
     Source/SoundFont.cpp
@@ -49,7 +50,9 @@ target_sources(TuneSampler PRIVATE ${SAMPLER_SOURCES})
 
 target_include_directories(TuneSampler PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 
-vst3_package(TuneSampler DEST "${VST3_ZIP_DIR}")
+include("${CMAKE_SOURCE_DIR}/cmake/SfizzNotices.cmake")
+sfizz_notices(SFIZZ_NOTICES "${sfizz_SOURCE_DIR}")
+vst3_package(TuneSampler DEST "${VST3_ZIP_DIR}" SNAPSHOTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Snapshots" NOTICES "${SFIZZ_NOTICES}")
 
 target_compile_definitions(TuneSampler PUBLIC
     JUCE_WEB_BROWSER=0
@@ -80,7 +83,7 @@ target_link_libraries(TuneSamplerShot PRIVATE sfizz::sfizz juce::juce_audio_util
 juce_add_console_app(TuneSamplerRender PRODUCT_NAME "TuneSamplerRender")
 set_target_properties(TuneSamplerRender PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_sources(TuneSamplerRender PRIVATE Tests/Render.cpp ${SAMPLER_SOURCES})
-target_compile_definitions(TuneSamplerRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_compile_definitions(TuneSamplerRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_FLAC=1)
 target_include_directories(TuneSamplerRender PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 target_link_libraries(TuneSamplerRender PRIVATE sfizz::sfizz juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
 

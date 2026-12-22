@@ -6,7 +6,7 @@ body:
     id: plugin
     attributes:
       label: プラグイン
-      options: [WideChorus, RelativeComp, FineTune, SpacePan, ClearDrive, デモ頁]
+      options: [WideChorus, RelativeComp, FineTune, SpacePan, ClearDrive, TuneSampler, デモ頁]
     validations:
       required: true
   - type: input

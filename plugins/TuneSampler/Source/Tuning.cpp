@@ -180,6 +180,26 @@ double justInterval(int semitones, bool harmonicSeventh)
     return 1200.0 * octaves + c;
 }
 
+std::vector<double> octaveMarks(const Settings& s)
+{
+    std::vector<double> marks;
+    if (s.mode == chord)
+    {
+        for (int i = 0; i <= 12; ++i)
+            marks.push_back(justInterval(i, s.harmonicSeventh));
+        return marks;
+    }
+    const int k0 = 60 + (s.mode == scale ? 0 : s.root);
+    for (int i = 0; i <= 96; ++i)
+    {
+        const double c = s.keyCents(k0 + i) - s.keyCents(k0);
+        if (c > 1200.5)
+            break;
+        marks.push_back(c);
+    }
+    return marks;
+}
+
 std::vector<Settings> factory()
 {
     std::vector<Settings> out;

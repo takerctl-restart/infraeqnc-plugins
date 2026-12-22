@@ -7,6 +7,9 @@
 // lists the instrument's controls and, for each, how far the first note moves between its lowest and highest value
 // (as the difference of the two sounds, in dB under the louder; round robins and random opcodes move it too: see the
 // "nothing moved" line). A SoundFont preset is written as SFZ under LOCALAPPDATA first, as in the plugin.
+//   TuneSamplerRender --flac <list.txt>
+// writes WAV files as 16-bit FLAC, for the demo page's instruments (tools/pack-demo-instruments.py). Each line of the
+// list: seconds to keep (0 for all; what is cut fades out), the WAV file and the FLAC file, separated by tabs.
 #include "../Source/PluginProcessor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
@@ -118,9 +121,48 @@ static int listControls(int argc, char** argv)
     return 0;
 }
 
+static int writeFlac(const juce::File& list)
+{
+    juce::WavAudioFormat wav;
+    juce::FlacAudioFormat flac;
+    for (const auto& line : juce::StringArray::fromLines(list.loadFileAsString()))
+    {
+        const auto part = juce::StringArray::fromTokens(line, "\t", "");
+        if (part.size() != 3)
+            continue;
+        std::unique_ptr<juce::AudioFormatReader> in(wav.createReaderFor(new juce::FileInputStream(juce::File(part[1])), true));
+        if (in == nullptr)
+        {
+            std::printf("cannot read %s\n", part[1].toRawUTF8());
+            return 1;
+        }
+        const double keep = part[0].getDoubleValue();
+        const int whole = (int) in->lengthInSamples, n = keep > 0.0 ? std::min(whole, (int) (keep * in->sampleRate)) : whole;
+        juce::AudioBuffer<float> b((int) in->numChannels, n);
+        in->read(&b, 0, n, 0, true, true);
+        if (const int fade = std::min(n, (int) in->sampleRate); n < whole)
+            b.applyGainRamp(n - fade, fade, 1.0f, 0.0f);
+        const juce::File out(part[2]);
+        out.getParentDirectory().createDirectory();
+        out.deleteFile();
+        auto stream = std::make_unique<juce::FileOutputStream>(out);
+        std::unique_ptr<juce::AudioFormatWriter> writer(flac.createWriterFor(stream.get(), in->sampleRate, in->numChannels, 16, {}, 8));
+        if (writer == nullptr)
+        {
+            std::printf("cannot write %s\n", part[2].toRawUTF8());
+            return 1;
+        }
+        stream.release();
+        writer->writeFromAudioSampleBuffer(b, 0, n);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc == 3 && juce::String(argv[1]) == "--flac")
+        return writeFlac(juce::File(juce::String(argv[2])));
     if (argc >= 3 && juce::String(argv[1]) == "--controls")
         return listControls(argc, argv);
     if (argc < 5)

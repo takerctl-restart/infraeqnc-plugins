@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TuneSampler — infræqnc</title>
+<meta name="description" content="SFZ、SoundFont、DecentSampler の音源を同じ画面で鳴らせるサンプラー。音律も変えられます。ブラウザで自分の音源を使って試せます。">
+<link rel="canonical" href="https://plugin.infraeqnc.com/tunesampler/">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icon-180.png">
+<meta name="theme-color" content="#16181d">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="infræqnc">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:url" content="https://plugin.infraeqnc.com/tunesampler/">
+<meta property="og:title" content="TuneSampler — infræqnc">
+<meta property="og:description" content="SFZ、SoundFont、DecentSampler の音源を同じ画面で鳴らせるサンプラー。音律も変えられます。ブラウザで自分の音源を使って試せます。">
+<meta property="og:image" content="https://plugin.infraeqnc.com/assets/og/tunesampler.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="TuneSampler の画面">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="tunesampler.css">
+<script type="module" src="page.js"></script>
+<!-- Cloudflare Web Analytics: page views only, no cookies (CSP in site/_headers allows these two hosts) -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2a81d0f5cfc8446185e4b1e1c38216f7"}'></script>
+</head>
+<body>
+<header class="band band-head">
+  <div class="wrap head">
+    <a class="brand" href="../">infræqnc</a>
+    <nav class="head-nav">
+      <a href="../#install">導入</a>
+      <a href="https://github.com/takerctl-restart/infraeqnc-plugins">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap with-side wide">
+<nav class="side-list" aria-label="プラグイン">
+  <h2><a href="../">プラグイン</a></h2>
+  <ul>
+    <li><a href="../widechorus/">WideChorus</a></li>
+    <li><a href="../relativecomp/">RelativeComp</a></li>
+    <li><a href="../finetune/">FineTune</a></li>
+    <li><a href="../spacepan/">SpacePan</a></li>
+    <li><a href="../cleardrive/">ClearDrive</a></li>
+    <li><a href="./" aria-current="page">TuneSampler</a></li>
+  </ul>
+</nav>
+
+<main>
+  <section class="intro">
+    <div>
+      <h1>TuneSampler</h1>
+      <p class="lead">SFZ、SoundFont、DecentSampler の音源を同じ画面で鳴らせるサンプラー。音律も変えられます。</p>
+    </div>
+    <div class="get">
+      <a class="btn-download" href="{{dl:tunesampler}}/TuneSampler-{{version:tunesampler}}.zip">ダウンロード<!--release:tunesampler--><small>TuneSampler {{version:tunesampler}}</small><!--/release:tunesampler--></a>
+      <span class="get-meta">無料 · VST3 · Windows 64 bit<!--release:tunesampler--> · {{size:TuneSampler-{{version:tunesampler}}.zip}}<!--/release:tunesampler--></span>
+      <!--release:tunesampler--><a class="get-meta dl-meta" href="#sha256">v{{version:tunesampler}} · SHA-256<span class="hash">{{sha:TuneSampler-{{version:tunesampler}}.zip}}</span></a><!--/release:tunesampler-->
+    </div>
+  </section>
+
+  <section class="demo ts-demo" aria-label="ブラウザで試す">
+    <div class="ts-sources">
+      <div>
+        <h2>見本の音源</h2>
+        <div class="ts-group">
+          <div class="ts-sample">
+            <button class="btn-plain" type="button" data-sample="tubaborg" data-name="War Tuba">Tubaborg（8 MB）</button>
+            <small>チューバのシンセ · <a href="https://github.com/sfzinstruments/karoryfer.war-tuba">Karoryfer Lecolds 作</a></small>
+          </div>
+          <div class="ts-sample">
+            <button class="btn-plain" type="button" data-sample="shinyguitar" data-name="Shinyguitar">Shinyguitar（8 MB）</button>
+            <small>ギター · <a href="https://github.com/sfzinstruments/karoryfer.shinyguitar">Karoryfer Lecolds 作</a></small>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2>手持ちの音源</h2>
+        <div class="ts-group">
+          <button class="btn-plain ts-own-folder" type="button">フォルダーを選ぶ</button>
+          <button class="btn-plain ts-own-file" type="button">ファイルを選ぶ</button>
+        </div>
+        <p class="ts-note">ここへドロップしても開けます。音源はこのブラウザの中だけで鳴らし、どこにも送りません。</p>
+        <input class="vh ts-choose-folder" type="file" webkitdirectory tabindex="-1" aria-hidden="true">
+        <input class="vh ts-choose-file" type="file" multiple accept=".sfz,.sf2,.sf3,.dspreset,.wav,.flac,.ogg,.aif,.aiff" tabindex="-1" aria-hidden="true">
+      </div>
+    </div>
+    <p class="ts-message" role="status"></p>
+    <div class="transport">
+      <button class="play" type="button" aria-label="見本のフレーズを再生" aria-pressed="false" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-play" d="M6 4l10 6-10 6z"/><path class="i-stop" d="M5 5h10v10H5z"/></svg>
+      </button>
+      <span class="ts-phrase">フレーズ</span>
+      <button class="btn-plain ts-midi" type="button" hidden>MIDI 鍵盤をつなぐ</button>
+      <span class="ts-load-box" title="音を作るのにかかる時間の割合です。100 % に近づくと音が途切れます">負荷 <span class="ts-load">0 %</span></span>
+      <span class="keys"><kbd>Space</kbd> フレーズ <kbd>A</kbd>〜<kbd>K</kbd> 鍵盤 <kbd>Z</kbd> <kbd>X</kbd> オクターブ</span>
+    </div>
+
+    <div class="plugin"></div>
+  </section>
+
+  <section class="details">
+    <div>
+      <h2>特徴</h2>
+      <ul>
+        <li>SFZ、SoundFont（SF2 と SF3）、DecentSampler の音源を、形式の違いを気にせずに開けます。WAV などの音のファイルも、ファイル名の音名に合わせて鍵盤に並べます。Kontakt の音源は開けません。</li>
+        <li>音源の作者が作った画面があれば、そのまま表示して動かせます。対応しているのは sforzando 用の画面と DecentSampler の画面です。画面のない音源では、音源が持つつまみを一覧にします。</li>
+        <li>音律を変えられます。古典調律、1 オクターブを 5〜72 に等しく分ける音律、Scala ファイル、和音ごとに純正の響きに合わせる Chord から選べます。</li>
+        <li>音源のつまみは、先頭の 16 個までを DAW からオートメーションできます。</li>
+        <li>お気に入り、最近使った音源、登録したフォルダーから音源を選べます。</li>
+      </ul>
+      <h2>ブラウザ版との違い</h2>
+      <p>音を作る部分は、ブラウザ版もプラグインと同じコードです。次の点が違います。</p>
+      <ul>
+        <li>ブラウザ版は、音源の録音をすべてメモリに読み込みます。プラグインは録音を必要な分だけディスクから読むので、大きな音源でもメモリをあまり使いません。</li>
+        <li>メモリに載りきらない大きな音源は、ブラウザ版では開けません。WAV の音源なら、録音の合計が 1 GB までです。</li>
+        <li>音源を切り替えるとき、ブラウザ版では読み込みの間だけ音が止まることがあります。プラグインでは、次の音源の用意ができるまで前の音源が鳴り続けます。</li>
+        <li>お気に入りと最近使った音源は、ページを閉じると消えます。音律の保存はプラグインだけの機能です。</li>
+        <li>「負荷」の数字は、音を 128 サンプルずつ作るときの目安です。DAW のバッファーがこれより大きければ、プラグインの負荷は下がる傾向があります。</li>
+      </ul>
+    </div>
+    <div>
+      <h2>動作環境</h2>
+      <dl>
+        <dt>形式</dt><dd>VST3（Windows 64 bit）</dd>
+        <dt>入出力</dt><dd>MIDI で弾き、ステレオで出します</dd>
+        <dt>遅延</dt><dd>ありません</dd>
+        <dt>ライセンス</dt><dd>配布するプラグインは <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPLv3</a> です。JUCE を AGPLv3 のもとで使っているためです。プラグインのために書いたソースコードは <a href="https://github.com/takerctl-restart/infraeqnc-plugins/blob/main/LICENSE">MIT License</a> でも使えます。含まれる部品のライセンスは zip の THIRD_PARTY_NOTICES.txt に、ブラウザ版の分は <a href="licences.txt">licences.txt</a> にあります</dd>
+      </dl>
+      <h2>導入</h2>
+      <ol>
+        <li>zip を展開すると、中に <code>TuneSampler.vst3</code> フォルダーがあります。このフォルダーを <code>C:\Program Files\Common Files\VST3</code> へそのまま入れてください。</li>
+        <li>DAW でプラグインを再スキャンしてください。</li>
+      </ol>
+      <h2>見本の音源</h2>
+      <p>どちらも <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.ja">CC0</a> で公開されている音源です。ダウンロードを軽くするため、録音を圧縮して使っています。</p>
+      <dl class="ts-credits">
+        <dt>Tubaborg</dt><dd><a href="https://github.com/sfzinstruments/karoryfer.war-tuba">War Tuba</a>（Karoryfer Lecolds）に入っているシンセです。演奏は Jakub Lewicki、録音と音源化は Drogomir Smolken。録音は原作のままの数を使っています</dd>
+        <dt>Shinyguitar</dt><dd><a href="https://github.com/sfzinstruments/karoryfer.shinyguitar">Shinyguitar</a>（Karoryfer Lecolds）の縮小版です。演奏と音源化は D. Smolken、写真は Arkadiusz Kożuch。強弱は 4 段階を 2 段階に、同じ音の録音は 1 種類に減らし、1 音の長さを 6 秒までにしています。本来の音は原作で聴いてください</dd>
+      </dl>
+    </div>
+  </section>
+  <!--release:tunesampler-->
+  <section class="sums" id="sha256">
+    <h2>SHA-256</h2>
+    <dl>
+      <dt>TuneSampler-{{version:tunesampler}}.zip</dt><dd><code>{{sha:TuneSampler-{{version:tunesampler}}.zip}}</code></dd>
+      <dt>版</dt><dd>v{{version:tunesampler}}<!--run:tunesampler-->（<a href="{{run:tunesampler}}">ビルドした GitHub Actions の実行</a>）<!--/run:tunesampler--></dd>
+      <dt>一覧</dt><dd><a href="{{dl:tunesampler}}/SHA256SUMS.txt">SHA256SUMS.txt</a>（この版の値）</dd>
+      <dt>過去の版</dt><dd><a href="{{releases:tunesampler}}">GitHub の Releases</a>（版ごとの zip と SHA-256）</dd>
+    </dl>
+    <p>ダウンロードした zip の値を PowerShell で表示して、上の値と同じか確かめてください。大文字と小文字の違いは問いません。</p>
+    <pre><code>Get-FileHash .\TuneSampler-{{version:tunesampler}}.zip -Algorithm SHA256</code></pre>
+    <!--attest:tunesampler-->
+    <p>GitHub CLI があれば、zip がこのリポジトリの GitHub Actions で作られたものかも確かめられます。</p>
+    <pre><code>gh attestation verify .\TuneSampler-{{version:tunesampler}}.zip --repo takerctl-restart/infraeqnc-plugins</code></pre>
+    <!--/attest:tunesampler-->
+  </section>
+  <!--/release:tunesampler-->
+</main>
+</div>
+<footer class="band band-foot">
+  <div class="wrap site-foot">
+    <p><a href="https://github.com/takerctl-restart/infraeqnc-plugins">ソースコード</a> · <a href="https://github.com/takerctl-restart/infraeqnc-plugins/issues/new/choose">不具合の報告・要望</a></p>
+    <p>配布しているプラグインは <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPLv3</a> です。JUCE を AGPLv3 のもとで使っているためです。プラグインのために書いたソースコードは <a href="https://github.com/takerctl-restart/infraeqnc-plugins/blob/main/LICENSE">MIT License</a> でも使えます。</p>
+    <p>ページの閲覧数を Cloudflare Web Analytics で数えています。Cookie は使いません。音源は送りません。</p>
+    <p>VST は Steinberg Media Technologies GmbH の登録商標です。</p>
+  </div>
+</footer>
+</body>
+</html>

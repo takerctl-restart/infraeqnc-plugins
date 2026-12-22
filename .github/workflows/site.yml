@@ -85,7 +85,7 @@ jobs:
     # Pull requests skip release-info; the check still runs for them
     if: ${{ !cancelled() && (needs.release-info.result == 'success' || needs.release-info.result == 'skipped') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,6 +123,7 @@ jobs:
           cmake -S wasm/equiv -B build-equiv -DCMAKE_BUILD_TYPE=Release
           cmake --build build-equiv
           node wasm/equiv/check.mjs build-equiv
+          node wasm/equiv/tunesampler.mjs
           node wasm/equiv/bypass.mjs
           node wasm/equiv/tone-curve.mjs
           node wasm/equiv/gain-curve.mjs
