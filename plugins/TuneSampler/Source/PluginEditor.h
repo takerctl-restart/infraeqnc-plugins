@@ -35,6 +35,7 @@ public:
     void mouseExit(const juce::MouseEvent&) override { repaint(); }
 
 private:
+    friend struct PartMapAccess;
     juce::Rectangle<int> tabArea(int index) const;
     int tabAt(juce::Point<int>) const;
     juce::StringArray names, tips;
@@ -62,6 +63,7 @@ public:
     Library library;
 
 private:
+    friend struct PartMapAccess;
     // The left list is a ListBox of its own; its model is this small class
     struct Sources : juce::ListBoxModel
     {
@@ -102,6 +104,7 @@ public:
     void resized() override;
 
 private:
+    friend struct PartMapAccess;
     struct Knob
     {
         ix::Slider slider;

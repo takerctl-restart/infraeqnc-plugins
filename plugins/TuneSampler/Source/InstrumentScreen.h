@@ -25,6 +25,7 @@ public:
     void paint(juce::Graphics&) override;
 
 private:
+    friend struct PartMapAccess;
     class Canvas;
     class Rows;
     class AriaCanvas;

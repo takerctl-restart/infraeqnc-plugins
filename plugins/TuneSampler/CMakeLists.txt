@@ -52,7 +52,8 @@ target_include_directories(TuneSampler PRIVATE "${CMAKE_SOURCE_DIR}/shared")
 
 include("${CMAKE_SOURCE_DIR}/cmake/SfizzNotices.cmake")
 sfizz_notices(SFIZZ_NOTICES "${sfizz_SOURCE_DIR}")
-vst3_package(TuneSampler DEST "${VST3_ZIP_DIR}" SNAPSHOTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Snapshots" NOTICES "${SFIZZ_NOTICES}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sfizz-notices.txt" "${SFIZZ_NOTICES}")
+vst3_package(TuneSampler DEST "${VST3_ZIP_DIR}" SNAPSHOTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Snapshots" NOTICES "${CMAKE_CURRENT_BINARY_DIR}/sfizz-notices.txt")
 
 target_compile_definitions(TuneSampler PUBLIC
     JUCE_WEB_BROWSER=0

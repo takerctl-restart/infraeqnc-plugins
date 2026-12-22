@@ -2,7 +2,7 @@
 #
 #   include(cmake/Vst3Package.cmake)
 #   vst3_package(<juce plugin target> DEST <folder for the zip> [SNAPSHOTS <folder with *_snapshot*.png>]
-#                [NOTICES <text of further licences>])
+#                [NOTICES <file with further licences>])
 #
 # Next to the bundle the zip holds README.txt (from dist/README.txt, with the product name, version and source tag
 # filled in), COPYING.txt (the GNU AGPLv3, the licence the plugin is distributed under, as it is built with JUCE
@@ -87,7 +87,10 @@ function(vst3_package target)
         file(READ "${m}/${path}" text)
         string(APPEND notices "\n\n==============================================================================\n${title}\n==============================================================================\n\n${text}")
     endforeach()
-    string(APPEND notices "${A_NOTICES}")
+    if(A_NOTICES)
+        file(READ "${A_NOTICES}" more)
+        string(APPEND notices "${more}")
+    endif()
     file(WRITE "${distDir}/THIRD_PARTY_NOTICES.txt" "${notices}")
     set(extras "${distDir}/README.txt|${distDir}/COPYING.txt|${distDir}/LICENSE.txt|${distDir}/THIRD_PARTY_NOTICES.txt")
     set(bundle "$<TARGET_FILE_DIR:${target}_VST3>/../..")
