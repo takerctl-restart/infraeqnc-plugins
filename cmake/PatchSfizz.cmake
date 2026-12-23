@@ -53,7 +53,7 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
 change(src/sfizz/FilePool.h "class FilePool {" "std::string& trustedFolder();
 class FilePool {")
 change(src/sfizz/parser/Parser.cpp "    fs::path fullPath =
-        (path.empty()" "    if (!_pathsIncluded.empty() && path.generic_string().compare(0, 2, \"//\") == 0)
+        (path.empty()" "    if (!_pathsIncluded.empty() && path.generic_u8string().compare(0, 2, \"//\") == 0)
         return;
 
     fs::path fullPath =
@@ -131,10 +131,29 @@ change(src/sfizz/FilePool.cpp "rootDirectory / id->filename() }" "rootDirectory 
 change(src/sfizz/FilePool.cpp "filename = newPath.string();" "filename = newPath.u8string();")
 change(src/sfizz/parser/Parser.cpp "includeNewFile(path, nullptr, { start, end });" "includeNewFile(textPath(path), nullptr, { start, end });")
 change(src/sfizz/parser/Parser.cpp "fullPath.string()" "fullPath.u8string()")
-change(src/sfizz/parser/Parser.cpp "path.generic_string()" "path.generic_u8string()")
 change(src/sfizz/Synth.cpp "auto newPath_ = path.string();" "auto newPath_ = path.u8string();")
 change(src/sfizz/Synth.cpp "->lexically_relative(parser_.originalDirectory());" "->lexically_relative(parser_.originalDirectory()).u8string();")
 change(src/sfizz/sfizz.cpp "synth.loadSfzFile(path)" "synth.loadSfzFile(sfz::textPath(path))")
 change(src/sfizz/sfizz.cpp "#include \"Synth.h\"" "#include \"Synth.h\"
 #include \"parser/TextPath.h\"")
 change(src/sfizz/Synth.cpp "fs::last_write_time(file, ec);" "fs::last_write_time(textPath(file), ec);")
+
+# Newer decoders than sfizz's own copies (stb_vorbis 1.22, dr_libs of March 2023), in which damaged files could write
+# outside their memory (CVE-2023-45675 to 45682, CVE-2026-29022 and others). Pinned by commit and content.
+function(decoder url sha256 to)
+    file(DOWNLOAD "https://raw.githubusercontent.com/${url}" "${to}" EXPECTED_HASH SHA256=${sha256} STATUS status TLS_VERIFY ON)
+    list(GET status 0 code)
+    if(NOT code EQUAL 0)
+        message(FATAL_ERROR "${url}: ${status}")
+    endif()
+endfunction()
+set(parts external/st_audiofile/thirdparty)
+decoder(nothings/stb/033efa1bcb750136ac98e997d53833b758e0089b/stb_vorbis.c
+        97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764 ${parts}/stb_vorbis/stb_vorbis.c)
+set(dr mackron/dr_libs/dfbebc36e7a17a0f9511798c1bd77d96f0e74413)
+decoder(${dr}/dr_wav.h b5e762adf507b1d7ed02bc479475b5520a80522f32fa8e25701c4279e50f5969 ${parts}/dr_libs/dr_wav.h)
+decoder(${dr}/dr_flac.h bd569c910a7c465e481fd50af84e2871e81e2154e30ac510d98f953cc0d5a546 ${parts}/dr_libs/dr_flac.h)
+decoder(${dr}/dr_mp3.h bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87b33b16212570 ${parts}/dr_libs/dr_mp3.h)
+# A recording's comments are not used, and a damaged count of them takes half a minute to get through
+change(external/st_audiofile/src/st_audiofile_libs.h "#include \"stb_vorbis.c\"" "#define STB_VORBIS_NO_COMMENTS
+#include \"stb_vorbis.c\"")
