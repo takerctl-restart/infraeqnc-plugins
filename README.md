@@ -35,7 +35,7 @@ tools/pack-demo-instruments.py      TuneSampler のデモの見本の音源を�
 docs/adr/                           設計の判断の記録
 ```
 
-デモの音は、プラグインと同じ `*DSP.h` や `Source/dsp` を WebAssembly に変換したものが出しています。ブラウザ用に書き直した近似ではありません。TuneSampler だけは sfizz と JUCE の一部を使うので、専用の CMake の設定で変換します。sfizz と JUCE をブラウザの中で動かすための小さな変更は `wasm/tunesampler/patch.cmake` にあります。
+デモの音は、プラグインと同じ `*DSP.h` や `Source/dsp` を WebAssembly に変換したものが出しています。ブラウザ用に書き直した近似ではありません。TuneSampler だけは sfizz と JUCE の一部を使うので、専用の CMake の設定で変換します。sfizz と JUCE をブラウザの中で動かすための小さな変更は `wasm/tunesampler/patch.cmake` にあります。壊れた音源や悪意のある音源を開いても DAW ごと落ちないようにする sfizz への変更は `cmake/PatchSfizz.cmake` にあり、プラグインとデモの両方に当てています。
 
 デモの画面の色は `site/assets/style.css` の `--ix-*` で、`shared/infraeqnc/InfraeqncLookAndFeel.h` と同じ値にそろえています。片方を変えたら、もう片方も合わせてください。
 

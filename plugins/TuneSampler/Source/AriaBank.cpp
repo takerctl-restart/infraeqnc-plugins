@@ -1,4 +1,5 @@
 #include "AriaBank.h"
+#include "Guard.h"
 
 namespace aria {
 namespace {
@@ -11,11 +12,11 @@ std::unique_ptr<juce::XmlElement> parseFrom(const juce::File& file, const char* 
         return nullptr;
     const auto text = file.loadFileAsString();
     const int start = text.indexOf(juce::String("<") + tag);
-    auto xml = start < 0 ? nullptr : juce::parseXML(text.substring(start));
+    auto xml = start < 0 ? nullptr : guard::xml(text.substring(start));
     return xml != nullptr && xml->hasTagName(tag) ? std::move(xml) : nullptr;
 }
 
-juce::File at(const juce::File& folder, const juce::String& path) { return folder.getChildFile(path.replaceCharacter('\\', '/')); }
+juce::File at(const juce::File& folder, const juce::String& path) { return guard::within(folder, path); }
 
 void addDefines(const juce::XmlElement& e, keymap::Defines& into)
 {
@@ -39,7 +40,7 @@ std::vector<std::pair<juce::String, float>> choices(const juce::XmlElement& e)
 {
     std::vector<std::pair<juce::String, float>> out;
     for (const auto* item : e.getChildWithTagNameIterator("OptionItem"))
-        out.emplace_back(item->getStringAttribute("name"), juce::jlimit(0.0f, 1.0f, (float) item->getDoubleAttribute("value")));
+        out.emplace_back(item->getStringAttribute("name"), juce::jlimit(0.0f, 1.0f, (float) guard::number(*item, "value")));
     return out;
 }
 
@@ -60,8 +61,8 @@ void addParts(const juce::XmlElement& parent, const juce::File& folder, Screen& 
     for (const auto* e : parent.getChildIterator())
     {
         Part p;
-        p.box = juce::Rectangle<double>(e->getDoubleAttribute("x"), e->getDoubleAttribute("y"),
-                                        e->getDoubleAttribute("w"), e->getDoubleAttribute("h")).toFloat();
+        p.box = juce::Rectangle<double>(guard::number(*e, "x"), guard::number(*e, "y"),
+                                        guard::number(*e, "w"), guard::number(*e, "h")).toFloat();
         auto file = [&](const char* name) {
             const auto path = e->getStringAttribute(name).trim();
             return path.isEmpty() ? juce::File() : at(folder, path);
@@ -124,8 +125,8 @@ void collect(const juce::XmlElement& e, std::vector<Text>& texts, std::vector<co
     {
         if (c->hasTagName("StaticText"))
             texts.push_back({ c->getStringAttribute("text").trim(),
-                              (float) (c->getDoubleAttribute("x") + c->getDoubleAttribute("w") * 0.5),
-                              (float) c->getDoubleAttribute("y") });
+                              (float) (guard::number(*c, "x") + guard::number(*c, "w") * 0.5),
+                              (float) guard::number(*c, "y") });
         else if (c->hasAttribute("param"))
             found.push_back(c);
         collect(*c, texts, found);
@@ -135,8 +136,8 @@ void collect(const juce::XmlElement& e, std::vector<Text>& texts, std::vector<co
 // The text over a control's middle, closest to it
 juce::String nameFor(const juce::XmlElement& c, const std::vector<Text>& texts)
 {
-    const float x = (float) (c.getDoubleAttribute("x") + c.getDoubleAttribute("w", 34.0) * 0.5);   // a knob gives no width
-    const float y = (float) c.getDoubleAttribute("y");
+    const float x = (float) (guard::number(c, "x") + guard::number(c, "w", 34.0) * 0.5);   // a knob gives no width
+    const float y = (float) guard::number(c, "y");
     juce::String best;
     float nearest = 1.0e9f;
     for (const auto& t : texts)

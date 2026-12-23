@@ -106,8 +106,10 @@ public:
     int elementForSlot(int slot, int* axis) const;
 
 private:
-    void fire(const Binding&, double value, double inMin, double inMax, int depth);
-    void setValue(int element, int axis, double value, int depth);
+    // Controls may move other controls; left counts down the moves one may still set off, so a circle of them ends
+    static constexpr int maxMoves = 512;
+    void fire(const Binding&, double value, double inMin, double inMax, int& left);
+    void setValue(int element, int axis, double value, int& left);
     std::unique_ptr<std::atomic<double>[]> values;
     std::unique_ptr<std::atomic<bool>[]> flags;
     std::unique_ptr<std::atomic<float>[]> ccOut;

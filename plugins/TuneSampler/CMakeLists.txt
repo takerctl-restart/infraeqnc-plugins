@@ -16,7 +16,8 @@ set(SFIZZ_USE_SNDFILE OFF CACHE BOOL "" FORCE)   # dr_libs (MIT-0) decodes the a
 FetchContent_Declare(sfizz
     GIT_REPOSITORY https://github.com/sfztools/sfizz.git
     GIT_TAG        ${SFIZZ_COMMIT}
-    GIT_SHALLOW    FALSE)
+    GIT_SHALLOW    FALSE
+    PATCH_COMMAND  ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/PatchSfizz.cmake")
 FetchContent_MakeAvailable(sfizz)
 
 juce_add_plugin(TuneSampler

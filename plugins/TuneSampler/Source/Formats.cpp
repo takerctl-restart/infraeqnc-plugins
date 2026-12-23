@@ -1,5 +1,6 @@
 #include "Formats.h"
 #include "KeyMap.h"
+#include "Guard.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <map>
 
@@ -30,11 +31,11 @@ double gainOf(const juce::String& v)
 {
     const auto t = v.trim();
     if (t.endsWithIgnoreCase("db"))
-        return juce::Decibels::decibelsToGain(t.dropLastCharacters(2).getDoubleValue(), -200.0);
-    return t.isEmpty() ? 1.0 : juce::jmax(0.0, t.getDoubleValue());
+        return juce::Decibels::decibelsToGain(guard::number(t.dropLastCharacters(2)), -200.0);
+    return t.isEmpty() ? 1.0 : juce::jmax(0.0, guard::number(t));
 }
 
-juce::String num(double v) { return juce::String(v, 4).trimCharactersAtEnd("0").trimCharactersAtEnd("."); }
+juce::String num(double v) { return juce::String(juce::jlimit(-1.0e6, 1.0e6, guard::finite(v)), 4).trimCharactersAtEnd("0").trimCharactersAtEnd("."); }
 
 } // namespace
 
@@ -86,7 +87,7 @@ juce::File audioFiles(const juce::File& audio, const juce::File& cacheDir)
     juce::String mine;
     const int myKey = keyInName(audio.getFileNameWithoutExtension(), &mine);
     juce::String sfz;
-    sfz << "// " << audio.getFileName() << "\n<control> default_path=" << folderPath(audio.getParentDirectory()) << "\n";
+    sfz << "// " << guard::oneLine(audio.getFileName()) << "\n<control> default_path=" << folderPath(audio.getParentDirectory()) << "\n";
     if (myKey < 0)
     {
         sfz << "<region> sample=" << audio.getFileName() << " pitch_keycenter=60\n";
@@ -126,7 +127,7 @@ juce::File audioFiles(const juce::File& audio, const juce::File& cacheDir)
 
 juce::File decentSampler(const juce::File& file, const juce::File& cacheDir, std::unique_ptr<instui::Model>* modelOut)
 {
-    const auto xml = juce::XmlDocument::parse(file);
+    const auto xml = guard::xml(file);
     if (xml == nullptr || !xml->hasTagName("DecentSampler"))
         return {};
     const auto* groups = xml->getChildByName("groups");
@@ -139,7 +140,7 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir, std
     const auto& targets = model != nullptr ? model->targets : none;
 
     juce::String sfz;
-    sfz << "// " << file.getFileName() << "\n<control> default_path=" << folderPath(file.getParentDirectory());
+    sfz << "// " << guard::oneLine(file.getFileName()) << "\n<control> default_path=" << folderPath(file.getParentDirectory());
     for (size_t t = 0; t < targets.size(); ++t)
         sfz << " set_hdcc" << targets[t].cc << "=" << num(model->ccValue((int) t));
     sfz << "\n";
@@ -204,17 +205,19 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir, std
                 }
                 return {};
             };
-            const auto path = s->getStringAttribute("path").replaceCharacter('\\', '/');
-            if (path.isEmpty() || !s->hasAttribute("rootNote"))
+            const auto path = guard::oneLine(s->getStringAttribute("path")).replaceCharacter('\\', '/');
+            const auto root = attr("rootNote");
+            if (path.isEmpty() || guard::elsewhere(path) || root.isEmpty())
                 continue;
             const auto tags = juce::StringArray::fromTokens(attr("tags"), ",", "");
             std::vector<const instui::Target*> mine;   // the controllers that move this region's settings
             for (const auto& t : targets)
                 if (boundHere(t) || (t.scope == instui::Target::inTag && tags.contains(t.tag)))
                     mine.push_back(&t);
-            sfz << "<region> sample=" << path << " pitch_keycenter=" << s->getIntAttribute("rootNote");
-            sfz << " lokey=" << s->getIntAttribute("loNote", 0) << " hikey=" << s->getIntAttribute("hiNote", 127);
-            sfz << " lovel=" << s->getIntAttribute("loVel", 0) << " hivel=" << s->getIntAttribute("hiVel", 127);
+            sfz << "<region> sample=" << path << " pitch_keycenter=" << root.getIntValue();
+            auto whole = [&](const char* name, int fallback) { const auto v = attr(name); return v.isEmpty() ? fallback : v.getIntValue(); };
+            sfz << " lokey=" << whole("loNote", 0) << " hikey=" << whole("hiNote", 127);
+            sfz << " lovel=" << whole("loVel", 0) << " hivel=" << whole("hiVel", 127);
             if (s->hasAttribute("start"))
                 sfz << " offset=" << s->getIntAttribute("start");
             if (s->hasAttribute("end"))
@@ -235,13 +238,13 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir, std
             const double tune = (globalTune ? 0.0 : groups->getDoubleAttribute("globalTuning"))
                                 + (groupTune ? 0.0 : group->getDoubleAttribute("groupTuning")) + s->getDoubleAttribute("tuning");
             if (tune != 0.0 || tuneShift != 0.0)
-                sfz << " tune=" << juce::roundToInt(tune * 100.0 + tuneShift);
+                sfz << " tune=" << juce::roundToInt(juce::jlimit(-1.0e6, 1.0e6, guard::finite(tune * 100.0 + tuneShift)));
             // Volume: one setting per level, multiplied (globalVolume and groupVolume name the same ones)
             const double gain = (globalVol ? 1.0 : gainOf(groups->getStringAttribute(groups->hasAttribute("globalVolume") ? "globalVolume" : "volume")))
                                 * (groupVol ? 1.0 : gainOf(group->getStringAttribute(group->hasAttribute("groupVolume") ? "groupVolume" : "volume")))
                                 * gainOf(s->getStringAttribute("volume"));
             if (gain != 1.0 || volumeShift != 0.0)
-                sfz << " volume=" << num(juce::Decibels::gainToDecibels(gain, -144.0) + volumeShift);
+                sfz << " volume=" << num(juce::Decibels::gainToDecibels(guard::finite(gain), -144.0) + volumeShift);
             const double pan = juce::jlimit(-100.0, 100.0, attr("pan").getDoubleValue() + (globalPan ? 0.0 : groups->getDoubleAttribute("globalPan"))
                                                                 + (groupPan ? 0.0 : group->getDoubleAttribute("groupPan")));
             if (pan != 0.0 || panShift != 0.0)
@@ -297,7 +300,7 @@ juce::File decentSampler(const juce::File& file, const juce::File& cacheDir, std
                 for (auto [prefix, opcode] : { std::pair { "loCC", "locc" }, std::pair { "hiCC", "hicc" },
                                                std::pair { "onLoCC", "on_locc" }, std::pair { "onHiCC", "on_hicc" } })
                     if (name.startsWith(prefix) && name.substring((int) strlen(prefix)).containsOnly("0123456789"))
-                        sfz << " " << opcode << name.substring((int) strlen(prefix)) << "=" << s->getAttributeValue(i);
+                        sfz << " " << opcode << name.substring((int) strlen(prefix)) << "=" << s->getAttributeValue(i).getIntValue();
             }
             // Tags: the first one is the region's group; the first silencing tag stops it
             const auto silencedBy = juce::StringArray::fromTokens(attr("silencedByTags"), ",", "");

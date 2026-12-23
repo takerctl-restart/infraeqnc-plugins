@@ -1,0 +1,16 @@
+# change(<file> <from> <to>): replaces a text in a dependency's checkout. The text must be there (or be changed
+# already), so a new version that differs stops the build.
+function(change file from to)
+    file(READ "${file}" text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    string(FIND "${text}" "${to}" done)
+    if(NOT done EQUAL -1)
+        return()
+    endif()
+    string(FIND "${text}" "${from}" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "${file}: not found: ${from}")
+    endif()
+    string(REPLACE "${from}" "${to}" text "${text}")
+    file(WRITE "${file}" "${text}")
+endfunction()

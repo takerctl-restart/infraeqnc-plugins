@@ -63,6 +63,8 @@ public:
     int takeProgram() { return program.exchange(-1); }
 
 private:
+    // A part of a block no longer than sfizz was told: the messages from sample `from` of the block on
+    void render(Instrument&, juce::AudioBuffer<float>&, const juce::MidiBuffer&, int from, bool last, const Common&);
     std::array<int, 128> sounding {};      // the note each incoming note started (Transpose may move while it is held)
     std::array<double, 128> heldCents {};  // the pitch each held key started with (cents above key 0), or -1
     juce::SmoothedValue<float> panSm, widthSm, gainSm;

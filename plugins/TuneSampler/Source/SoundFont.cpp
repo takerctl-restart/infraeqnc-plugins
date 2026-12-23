@@ -1,4 +1,5 @@
 #include "SoundFont.h"
+#include "Guard.h"
 #include <array>
 #include <bitset>
 #include <cmath>
@@ -73,12 +74,14 @@ struct SoundFontFile
             if (memcmp(ch, "LIST", 4) == 0 && size >= 4)
             {
                 char type[4];
-                in.read(type, 4);
+                if (in.read(type, 4) != 4)
+                    return false;
                 const int64 listEnd = std::min(in.getPosition() - 4 + size, riffEnd);
                 while (in.getPosition() + 8 <= listEnd)
                 {
                     char sub[8];
-                    in.read(sub, 8);
+                    if (in.read(sub, 8) != 8)
+                        break;
                     const int64 subSize = u32(sub + 4), subNext = in.getPosition() + subSize + (subSize & 1);
                     if (memcmp(type, "sdta", 4) == 0 && memcmp(sub, "smpl", 4) == 0)
                     {
@@ -190,16 +193,24 @@ bool presetAdds(int g)
 
 juce::String seconds(int timecents) { return timecents <= -12000 ? juce::String("0") : juce::String(std::pow(2.0, timecents / 1200.0), 4); }
 
-void writeWav(const juce::File& out, const void* pcm16, size_t bytes, uint32 rate)
+bool writeWav(const juce::File& out, const void* pcm16, size_t bytes, uint32 rate)
 {
-    juce::MemoryOutputStream s;
-    auto u32le = [&](uint32 x) { s.writeInt((int) x); };
-    auto u16le = [&](uint16 x) { s.writeShort((short) x); };
-    s.write("RIFF", 4); u32le((uint32) (36 + bytes)); s.write("WAVE", 4);
-    s.write("fmt ", 4); u32le(16); u16le(1); u16le(1); u32le(rate); u32le(rate * 2); u16le(2); u16le(16);
-    s.write("data", 4); u32le((uint32) bytes);
-    s.write(pcm16, bytes);
-    out.replaceWithData(s.getData(), s.getDataSize());
+    juce::TemporaryFile whole(out);   // takes its place only once it is written to the end
+    {
+        juce::FileOutputStream s(whole.getFile());
+        if (!s.openedOk())
+            return false;
+        auto u32le = [&](uint32 x) { s.writeInt((int) x); };
+        auto u16le = [&](uint16 x) { s.writeShort((short) x); };
+        s.write("RIFF", 4); u32le((uint32) (36 + bytes)); s.write("WAVE", 4);
+        s.write("fmt ", 4); u32le(16); u16le(1); u16le(1); u32le(rate); u32le(rate * 2); u16le(2); u16le(16);
+        s.write("data", 4); u32le((uint32) bytes);
+        s.write(pcm16, bytes);
+        s.flush();
+        if (s.getStatus().failed())
+            return false;
+    }
+    return whole.overwriteTargetFileWithTemporary();
 }
 
 } // namespace
@@ -242,6 +253,10 @@ juce::File toSfz(const juce::File& f, int bank, int program, const juce::File& c
     if (!in.openedOk())
         return {};
 
+    // The parts of a SoundFont may lie over each other, but samples that come to much more than the file holds are
+    // not an instrument's: they would fill the disk
+    int64 written = 0;
+    const int64 mostWritten = 2 * sf.smplSize + (64 << 20);
     // The file a sample is written to (once)
     auto sampleFile = [&](int id) -> juce::String {
         const auto& s = sf.shdr[(size_t) id];
@@ -251,29 +266,31 @@ juce::File toSfz(const juce::File& f, int bank, int program, const juce::File& c
         if (file.existsAsFile() && file.getSize() > 0)
             return "samples/" + name;
         const int64 from = ogg ? (int64) s.start : (int64) s.start * 2, to = ogg ? (int64) s.end : (int64) s.end * 2;
-        if (to <= from || to > sf.smplSize)
+        if (to <= from || to > sf.smplSize || to - from > 0x7fffffff || written + to - from > mostWritten)
             return {};
+        written += to - from;
         juce::MemoryBlock data;
         in.setPosition(sf.smplOffset + from);
         if (in.readIntoMemoryBlock(data, (juce::int64) (to - from)) != (size_t) (to - from))
             return {};
-        if (ogg)
-            file.replaceWithData(data.getData(), data.getSize());
-        else
-            writeWav(file, data.getData(), data.getSize(), s.rate > 0 ? s.rate : 44100);
-        return "samples/" + name;
+        const bool ok = ogg ? file.replaceWithData(data.getData(), data.getSize())
+                            : writeWav(file, data.getData(), data.getSize(), s.rate > 0 ? s.rate : 44100);
+        return ok ? "samples/" + name : juce::String();
     };
 
     const auto& ph = sf.phdr[(size_t) index];
     juce::String sfz;
-    sfz << "// " << ph.name << " (bank " << bank << ", program " << program << ") from " << f.getFileName() << "\n";
+    sfz << "// " << guard::oneLine(ph.name) << " (bank " << bank << ", program " << program << ") from " << f.getFileName() << "\n";
 
     Zone pGlobal;
     std::vector<Zone> pZones;
     sf.zones(sf.pbag, sf.pgen, ph.bag, sf.phdr[(size_t) index + 1].bag, instrument, pGlobal, pZones);
     int regions = 0;
+    constexpr int maxRegions = 100000;
     for (const auto& pz : pZones)
     {
+        if (regions >= maxRegions)
+            break;
         const int inst = pz.value(instrument);
         if (inst + 1 >= (int) sf.instBag.size())
             continue;
@@ -286,6 +303,8 @@ juce::File toSfz(const juce::File& f, int bank, int program, const juce::File& c
         sf.zones(sf.ibag, sf.igen, sf.instBag[(size_t) inst], sf.instBag[(size_t) inst + 1], sampleId, iGlobal, iZones);
         for (const auto& iz : iZones)
         {
+            if (regions >= maxRegions)
+                break;
             // The instrument's values: its zone, else its global zone, else the default; the preset's are added
             Zone z = defaults();
             for (int g = 0; g < numGens; ++g)

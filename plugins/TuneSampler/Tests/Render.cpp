@@ -13,6 +13,28 @@
 #include "../Source/PluginProcessor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
+#ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+ #define NOMINMAX
+ #include <windows.h>
+ #include <shellapi.h>
+#endif
+
+// An argument as the person wrote it: argv on Windows is in the system's code page
+static juce::File fileArgument(int index, char** argv)
+{
+    auto path = juce::String::fromUTF8(argv[index]);
+#ifdef _WIN32
+    int count = 0;
+    if (auto** wide = CommandLineToArgvW(GetCommandLineW(), &count))
+    {
+        if (index < count)
+            path = wide[index];
+        LocalFree(wide);
+    }
+#endif
+    return juce::File::getCurrentWorkingDirectory().getChildFile(path);
+}
 
 static int listControls(int argc, char** argv)
 {
@@ -25,7 +47,7 @@ static int listControls(int argc, char** argv)
     p.setNonRealtime(true);
     p.prepareToPlay(rate, block);
     const auto start = juce::Time::getMillisecondCounterHiRes();
-    p.openInstrument(juce::File(juce::String(argv[2])), 0, 0);
+    p.openInstrument(fileArgument(2, argv), 0, 0);
     std::printf("asking for it took %.1f ms; ", juce::Time::getMillisecondCounterHiRes() - start);
     {
         // The audio thread's side of it, as while playing live
@@ -91,7 +113,7 @@ static int listControls(int argc, char** argv)
     std::printf("note %d: %.1f dB, nothing moved: %.1f dB apart\n", notes.front(), db(rms(a)), apart(a, b));
     // What sfizz does not know in this instrument
     {
-        const juce::File file { juce::String(argv[2]) };
+        const juce::File file = fileArgument(2, argv);
         sfz::Sfizz raw;
         for (const auto& [name, value] : aria::find(file).defines)
             raw.addExternalDefinition(name.substring(1).toStdString(), value.toStdString());
@@ -162,7 +184,7 @@ int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc == 3 && juce::String(argv[1]) == "--flac")
-        return writeFlac(juce::File(juce::String(argv[2])));
+        return writeFlac(fileArgument(2, argv));
     if (argc >= 3 && juce::String(argv[1]) == "--controls")
         return listControls(argc, argv);
     if (argc < 5)
@@ -181,7 +203,7 @@ int main(int argc, char** argv)
     SamplerProcessor p;
     p.setNonRealtime(true);
     p.prepareToPlay(rate, block);
-    if (!p.loadInstrument(juce::File(juce::String(argv[1])), juce::String(argv[2]).getIntValue(), juce::String(argv[3]).getIntValue()))
+    if (!p.loadInstrument(fileArgument(1, argv), juce::String(argv[2]).getIntValue(), juce::String(argv[3]).getIntValue()))
     {
         std::puts("could not load the instrument");
         return 1;
@@ -208,7 +230,7 @@ int main(int argc, char** argv)
         }
 
     std::printf("peak %.3f, rms %.4f\n", out.getMagnitude(0, out.getNumSamples()), out.getRMSLevel(0, 0, out.getNumSamples()));
-    const juce::File file { juce::String(argv[4]) };
+    const juce::File file = fileArgument(4, argv);
     file.deleteFile();
     juce::WavAudioFormat wav;
     auto stream = std::make_unique<juce::FileOutputStream>(file);

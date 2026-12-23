@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "Guard.h"
 
 namespace fx {
 namespace {
@@ -11,14 +12,14 @@ float gainFrom(const juce::XmlElement& e, const char* name, const char* unitAttr
         return fallback;
     const auto unit = e.getStringAttribute(unitAttr).toLowerCase();
     const bool db = unit.isEmpty() ? decibelsByDefault : unit.startsWith("decibel") || unit == "db";
-    const float v = (float) e.getDoubleAttribute(name);
+    const float v = limited(guard::number(e, name));
     return db ? juce::Decibels::decibelsToGain(v, -100.0f) : v;
 }
 
 // A setting from the element, or the type's default
 void read(Effect& fx, const juce::XmlElement& e, Param p, const char* name, float fallback)
 {
-    fx.params[(size_t) p] = (float) e.getDoubleAttribute(name, fallback);
+    fx.params[(size_t) p] = limited(guard::number(e, name, fallback));
 }
 
 class Filter : public Effect
@@ -31,7 +32,7 @@ public:
                                                 : t == "notch" || t == "peak" ? 10000.0f : 22000.0f);
         read(*this, e, resonance, e.hasAttribute("resonance") ? "resonance" : e.hasAttribute("Q") ? "Q" : "q", 0.7f);
         gainInDecibels = peakOrShelf && e.getStringAttribute("gainUnit").toLowerCase().startsWith("decibel");
-        params[gain] = (float) e.getDoubleAttribute("gain", gainInDecibels ? 0.0 : 1.0);
+        params[gain] = limited(guard::number(e, "gain", gainInDecibels ? 0.0 : 1.0));
         stages = t == "lowpass" || t == "lowpass_4pl" ? 2 : 1;
     }
     void prepare(double r, int) override
@@ -67,7 +68,7 @@ private:
         last = now;
         const float f = (float) juce::jlimit(20.0, rate * 0.45, (double) now[0]);
         const float q = juce::jlimit(0.05f, 18.0f, now[1]);
-        const float g = std::max(0.0001f, gainInDecibels ? juce::Decibels::decibelsToGain(now[2], -100.0f) : now[2]);
+        const float g = juce::jlimit(0.0001f, 64.0f, gainInDecibels ? juce::Decibels::decibelsToGain(now[2], -100.0f) : now[2]);
         std::array<std::array<float, 6>, 2> c {};
         auto six = [](const auto& a) {
             std::array<float, 6> r {};
@@ -112,15 +113,16 @@ public:
         // The level is in dB unless levelUnit says linear; about -6 dB when not given
         params[gain] = gainFrom(e, "level", "levelUnit", true, 0.5f);
     }
-    void prepare(double, int) override { current = params[gain]; }
+    void prepare(double, int) override { current = level(); }
     void process(juce::AudioBuffer<float>& b, int n) override
     {
-        const float target = params[gain];
+        const float target = level();
         b.applyGainRamp(0, n, current, target);
         current = target;
     }
 
 private:
+    float level() const { return juce::jlimit(-16.0f, 16.0f, params[gain].load()); }   // at most +24 dB
     float current = 1.0f;
 };
 
@@ -184,7 +186,8 @@ public:
             return;
         time.setTargetValue(juce::jlimit(1.0f, 20.0f * (float) rate, params[delayTime] * (float) rate));
         const float offset = params[stereoOffset] * 0.001f * (float) rate;   // milliseconds, the right side later
-        const float fb = juce::jlimit(0.0f, 0.99f, params[feedback].load()), wet = params[wetLevel];
+        const float fb = juce::jlimit(0.0f, 0.99f, params[feedback].load());
+        const float wet = juce::jlimit(-4.0f, 4.0f, params[wetLevel].load());
         const float lp = 1.0f - std::exp(-juce::MathConstants<float>::twoPi
                                          * juce::jlimit(20.0f, (float) rate * 0.45f, params[feedbackCutoff].load()) / (float) rate);
         for (int i = 0; i < n; ++i)
@@ -193,12 +196,13 @@ public:
             for (int ch = 0; ch < 2; ++ch)
             {
                 auto& line = lines[(size_t) ch];
-                const float d = juce::jlimit(1.0f, (float) size - 2.0f, t + (ch == 1 ? offset : 0.0f));
-                float readPos = (float) write - d;
-                if (readPos < 0.0f)
-                    readPos += (float) size;
-                const int i0 = (int) readPos, i1 = (i0 + 1) % size;
-                const float frac = readPos - (float) i0;
+                // In doubles: at this size a float rounds a position just below the end up to the end
+                const double d = juce::jlimit(1.0, size - 2.0, (double) t + (ch == 1 ? offset : 0.0f));
+                double readPos = write - d;
+                if (readPos < 0.0)
+                    readPos += size;
+                const int i0 = std::min((int) readPos, size - 1), i1 = (i0 + 1) % size;
+                const float frac = (float) (readPos - i0);
                 const float delayed = line[(size_t) i0] + frac * (line[(size_t) i1] - line[(size_t) i0]);
                 lowState[(size_t) ch] += lp * (delayed - lowState[(size_t) ch]);
                 float* s = b.getWritePointer(ch) + i;
@@ -275,6 +279,8 @@ std::unique_ptr<Effect> make(const juce::XmlElement& e)
 
 } // namespace
 
+float limited(double value) { return (float) juce::jlimit(-1.0e6, 1.0e6, guard::finite(value)); }
+
 int paramFromBinding(const juce::String& nameIn)
 {
     const auto name = nameIn.toUpperCase();
@@ -293,9 +299,17 @@ int paramFromBinding(const juce::String& nameIn)
 
 Chain::Chain(const juce::XmlElement* effects)
 {
+    // Far more than an instrument has; a delay holds 20 s of sound, so those are counted apart
+    constexpr int maxEffects = 64, maxDelays = 8;
+    int delays = 0;
     if (effects != nullptr)
         for (const auto* e : effects->getChildWithTagNameIterator("effect"))
-            slots.push_back(make(*e));
+        {
+            if (size() >= maxEffects)
+                break;
+            const bool delay = e->getStringAttribute("type").equalsIgnoreCase("delay");
+            slots.push_back(delay && ++delays > maxDelays ? nullptr : make(*e));
+        }
 }
 
 void Chain::prepare(double rate, int maxBlock)

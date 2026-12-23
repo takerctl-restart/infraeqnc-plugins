@@ -1,4 +1,5 @@
 #include "InstrumentUi.h"
+#include "Guard.h"
 
 namespace instui {
 namespace {
@@ -31,7 +32,7 @@ double valueOf(const juce::String& text)
     const auto t = text.trim();
     if (t.equalsIgnoreCase("true")) return 1.0;
     if (t.equalsIgnoreCase("false")) return 0.0;
-    return t.getDoubleValue();
+    return guard::number(t);
 }
 
 juce::Colour colourOf(const juce::String& text, juce::Colour fallback)
@@ -64,8 +65,8 @@ Binding readBinding(const juce::XmlElement& e)
         b.translation = Binding::table;
         for (const auto& pair : juce::StringArray::fromTokens(e.getStringAttribute("translationTable", "0,0;1,1"), ";", ""))
             if (pair.contains(","))
-                b.points.emplace_back(pair.upToFirstOccurrenceOf(",", false, false).getDoubleValue(),
-                                      pair.fromFirstOccurrenceOf(",", false, false).getDoubleValue());
+                b.points.emplace_back(guard::number(pair.upToFirstOccurrenceOf(",", false, false)),
+                                      guard::number(pair.fromFirstOccurrenceOf(",", false, false)));
         std::sort(b.points.begin(), b.points.end());
     }
     else if (translation == "fixed_value")
@@ -74,8 +75,8 @@ Binding readBinding(const juce::XmlElement& e)
         b.fixedValue = valueOf(e.getStringAttribute("translationValue"));
     }
     b.scaled = e.hasAttribute("translationOutputMin") || e.hasAttribute("translationOutputMax");
-    b.outMin = e.getDoubleAttribute("translationOutputMin", 0.0);
-    b.outMax = e.getDoubleAttribute("translationOutputMax", 1.0);
+    b.outMin = guard::number(e, "translationOutputMin", 0.0);
+    b.outMax = guard::number(e, "translationOutputMax", 1.0);
     b.reversed = e.getBoolAttribute("translationReversed", false);
     b.triggerOnLoad = e.getBoolAttribute("triggerOnLoad", true);
     return b;
@@ -118,6 +119,8 @@ void resolve(Model& m, Binding& b)
             return;
         }
     }
+    if (firstCC + (int) m.targets.size() >= keymap::numControllers)
+        return;   // no controller left to carry it
     t.cc = firstCC + (int) m.targets.size();
     b.target = (int) m.targets.size();
     m.targets.push_back(t);
@@ -170,7 +173,7 @@ double Target::norm(double v) const
     else if (parameter == "ENV_DECAY" || parameter == "ENV_RELEASE") n = v / 25.0;
     else if (parameter.endsWith("ENABLED")) n = v > 0.5 ? 1.0 : 0.0;
     else if (parameter == "FX_FILTER_FREQUENCY") n = std::log2(std::max(20.0, v) / 20.0) / 10.0;
-    return juce::jlimit(0.0, 1.0, n);
+    return juce::jlimit(0.0, 1.0, guard::finite(n));
 }
 
 void Model::start()
@@ -191,8 +194,10 @@ void Model::start()
         auto& e = elements[i];
         flags[i * 2] = e.xml.getBoolAttribute("visible", true);
         flags[i * 2 + 1] = e.xml.getBoolAttribute("enabled", true);
+        if (e.kind == Kind::knob)
+            e.initial = juce::jlimit(std::min(e.minValue, e.maxValue), std::max(e.minValue, e.maxValue), e.initial);
         values[i * 2] = e.initial;
-        values[i * 2 + 1] = e.kind == Kind::xypad ? e.xml.getDoubleAttribute("yValue", 0.0) : 0.0;
+        values[i * 2 + 1] = e.kind == Kind::xypad ? guard::number(e.xml, "yValue", 0.0) : 0.0;
         if (e.interactive() && slot < numSlots)
             e.slot = slot++;
         if (e.kind == Kind::xypad && slot < numSlots)
@@ -208,9 +213,10 @@ void Model::start()
             const int choice = e.kind == Kind::button ? juce::roundToInt(v) : e.kind == Kind::menu ? juce::roundToInt(v) - 1 : axis;
             if (!juce::isPositiveAndBelow(choice, (int) e.bindings.size()))
                 continue;
+            int left = maxMoves;
             for (const auto& b : e.bindings[(size_t) choice])
                 if (b.triggerOnLoad)
-                    fire(b, v, e.kind == Kind::xypad ? 0.0 : e.minValue, e.kind == Kind::xypad ? 1.0 : e.maxValue, 0);
+                    fire(b, v, e.kind == Kind::xypad ? 0.0 : e.minValue, e.kind == Kind::xypad ? 1.0 : e.maxValue, left);
         }
     }
 }
@@ -220,14 +226,18 @@ double Model::get(int element, int axis) const
     return juce::isPositiveAndBelow(element, (int) elements.size()) ? values[(size_t) element * 2 + (size_t) axis].load() : 0.0;
 }
 
-void Model::set(int element, int axis, double value) { setValue(element, axis, value, 0); }
-
-void Model::setValue(int element, int axis, double value, int depth)
+void Model::set(int element, int axis, double value)
 {
-    if (depth > 8 || !juce::isPositiveAndBelow(element, (int) elements.size()))
+    int left = maxMoves;
+    setValue(element, axis, value, left);
+}
+
+void Model::setValue(int element, int axis, double value, int& left)
+{
+    if (--left < 0 || !juce::isPositiveAndBelow(element, (int) elements.size()))
         return;
     const auto& e = elements[(size_t) element];
-    double v = value;
+    double v = guard::finite(value);
     int choice = axis;
     double inMin = 0.0, inMax = 1.0;
     switch (e.kind)
@@ -258,19 +268,19 @@ void Model::setValue(int element, int axis, double value, int depth)
     values[(size_t) element * 2 + (size_t) juce::jlimit(0, 1, axis)] = v;
     if (juce::isPositiveAndBelow(choice, (int) e.bindings.size()))
         for (const auto& b : e.bindings[(size_t) choice])
-            fire(b, v, inMin, inMax, depth);
+            fire(b, v, inMin, inMax, left);
 }
 
-void Model::fire(const Binding& b, double value, double inMin, double inMax, int depth)
+void Model::fire(const Binding& b, double value, double inMin, double inMax, int& left)
 {
     const double out = b.translate(value, inMin, inMax);
     if (b.type == "control")
     {
         if (!juce::isPositiveAndBelow(b.position, (int) elements.size()))
             return;
-        if (b.parameter == "VALUE") setValue(b.position, 0, out, depth + 1);
-        else if (b.parameter == "X_VALUE") setValue(b.position, 0, out, depth + 1);
-        else if (b.parameter == "Y_VALUE") setValue(b.position, 1, out, depth + 1);
+        if (b.parameter == "VALUE") setValue(b.position, 0, out, left);
+        else if (b.parameter == "X_VALUE") setValue(b.position, 0, out, left);
+        else if (b.parameter == "Y_VALUE") setValue(b.position, 1, out, left);
         else if (b.parameter == "VISIBLE") flags[(size_t) b.position * 2] = out > 0.5;
         else if (b.parameter == "ENABLED") flags[(size_t) b.position * 2 + 1] = out > 0.5;
     }
@@ -283,7 +293,7 @@ void Model::fire(const Binding& b, double value, double inMin, double inMax, int
             if (b.parameter == "ENABLED")
                 fx->enabled = out > 0.5;
             else if (const int p = fx::paramFromBinding(b.parameter); p >= 0)
-                fx->params[(size_t) p] = (float) out;
+                fx->params[(size_t) p] = fx::limited(out);
         }
     }
     else if (juce::isPositiveAndBelow(b.target, (int) targets.size()))
@@ -293,9 +303,10 @@ void Model::fire(const Binding& b, double value, double inMin, double inMax, int
 void Model::midiController(int number, int value)
 {
     const auto it = midi.find(number);
+    int left = maxMoves;
     if (it != midi.end())
         for (const auto& b : it->second)
-            fire(b, value, 0.0, 127.0, 0);
+            fire(b, value, 0.0, 127.0, left);
 }
 
 double Model::fromSlot(int element, int axis, float n) const
@@ -354,7 +365,7 @@ std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juc
         m->height = std::max(1, ui->getIntAttribute("height", 375));
         m->background = colourOf(ui->getStringAttribute("bgColor"), juce::Colour(0xff000000));
         if (const auto bg = ui->getStringAttribute("bgImage"); bg.isNotEmpty())
-            m->backgroundImage = folder.getChildFile(bg.replaceCharacter('\\', '/'));
+            m->backgroundImage = guard::within(folder, bg);
         if (const auto* keyboard = ui->getChildByName("keyboard"))
             for (const auto* c : keyboard->getChildWithTagNameIterator("color"))
                 m->keyColours.push_back({ c->getIntAttribute("loNote"), c->getIntAttribute("hiNote"),
@@ -365,23 +376,23 @@ std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juc
                 const auto tag = x->getTagName().toLowerCase();
                 Element e;
                 e.xml = *x;
-                e.box = { (float) x->getDoubleAttribute("x"), (float) x->getDoubleAttribute("y"),
-                          (float) x->getDoubleAttribute("width"), (float) x->getDoubleAttribute("height") };
+                e.box = { (float) guard::number(*x, "x"), (float) guard::number(*x, "y"),
+                          (float) guard::number(*x, "width"), (float) guard::number(*x, "height") };
                 if (tag == "label") e.kind = Kind::label;
                 else if (tag == "image" || tag == "multiframeimage") e.kind = Kind::image;
                 else if (tag == "rectangle") e.kind = Kind::rect;
                 else if (tag == "line")
                 {
                     e.kind = Kind::line;
-                    e.line = { (float) x->getDoubleAttribute("x1"), (float) x->getDoubleAttribute("y1"),
-                               (float) x->getDoubleAttribute("x2"), (float) x->getDoubleAttribute("y2") };
+                    e.line = { (float) guard::number(*x, "x1"), (float) guard::number(*x, "y1"),
+                               (float) guard::number(*x, "x2"), (float) guard::number(*x, "y2") };
                 }
                 else if (tag == "labeled-knob" || tag == "control")
                 {
                     e.kind = Kind::knob;
-                    e.minValue = x->getDoubleAttribute("minValue", 0.0);
-                    e.maxValue = x->getDoubleAttribute("maxValue", 1.0);
-                    e.initial = x->getDoubleAttribute("value", 0.0);
+                    e.minValue = guard::number(*x, "minValue", 0.0);
+                    e.maxValue = guard::number(*x, "maxValue", 1.0);
+                    e.initial = guard::number(*x, "value", 0.0);
                     const auto type = x->getStringAttribute(x->hasAttribute("valueType") ? "valueType" : "type").toLowerCase();
                     e.whole = type == "integer" || type == "multi_state";
                     e.bindings.push_back(bindingsIn(*x));
@@ -409,7 +420,7 @@ std::unique_ptr<Model> fromDecentSampler(const juce::XmlElement& root, const juc
                 else if (tag == "xypad")
                 {
                     e.kind = Kind::xypad;
-                    e.initial = x->getDoubleAttribute("xValue", 0.0);
+                    e.initial = guard::number(*x, "xValue", 0.0);
                     for (const char* axis : { "x", "y" })
                     {
                         const auto* a = x->getChildByName(axis);

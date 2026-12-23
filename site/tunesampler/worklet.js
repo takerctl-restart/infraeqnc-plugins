@@ -6,6 +6,15 @@ import createTuneSampler from './tunesampler.js';
 const STATE_EVERY = 20;   // blocks of 128 frames between two reports of the controls and keys: about 19 a second
 const FADE = 0.01;        // seconds, when this instrument makes way for another
 
+function clear(FS, folder) {
+  if (!FS.analyzePath(folder).exists) return;
+  for (const name of FS.readdir(folder)) {
+    if (name === '.' || name === '..') continue;
+    const path = `${folder}/${name}`;
+    if (FS.isDir(FS.stat(path).mode)) clear(FS, path); else FS.unlink(path);
+  }
+}
+
 class TuneSamplerProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions }) {
     super();
@@ -46,6 +55,7 @@ class TuneSamplerProcessor extends AudioWorkletProcessor {
     const ok = m.ccall('ts_open', 'number', ['string', 'number', 'number', 'string', 'number', 'number'],
                        [path, bank, program, controls, sampleRate, voices]);
     for (const [name] of files) m.FS.unlink(name);   // the sounds are in memory now
+    clear(m.FS, '/cache');                            // and so are those taken out of a SoundFont
     const info = JSON.parse(m.ccall('ts_describe', 'string', [], []));
     this.ready = ok === 1;
     this.port.postMessage({ type: 'opened', ok: this.ready, info });
@@ -61,7 +71,7 @@ class TuneSamplerProcessor extends AudioWorkletProcessor {
   controller({ element, value }) { this.m._ts_control(element, 0, this.m._ts_element_value(element, value)); }
   midi({ data }) {
     const [status, a = 0, b = 0] = data;
-    if (this.ready) this.note(status, a, b, 0);
+    if (this.ready && status >= 0x80 && status < 0xf0) this.note(status, a & 0x7f, b & 0x7f, 0);
   }
   play({ events, length }) {
     this.stop();

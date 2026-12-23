@@ -5,6 +5,7 @@
 #include "../Source/SoundFont.h"
 #include "../Source/KeyMap.h"
 #include "../Source/Formats.h"
+#include "../Source/Guard.h"
 #include <cstdlib>
 #include <functional>
 #include <cstdio>
@@ -365,6 +366,28 @@ int main()
         const double want3 = 440.0 * std::pow(2.0, -9.0 / 12.0) * 1.25;
         check(std::abs(third - want3) < 0.5,
               juce::String::formatted("Chord: E4 over C4 at %.2f Hz (5/4 = %.2f, equal 329.63), unmoved by the C5 after it", third, want3));
+
+        // The three notes of a chord in one block, as a sequencer sends them: each at its own pitch
+        auto level = [](const juce::AudioBuffer<float>& b, double hz) {
+            double re = 0.0, im = 0.0;
+            const int n = b.getNumSamples() / 2;
+            for (int i = 0; i < n; ++i)
+            {
+                const double w = 0.5 - 0.5 * std::cos(juce::MathConstants<double>::twoPi * i / n), a = juce::MathConstants<double>::twoPi * hz * i / 48000.0;
+                re += w * b.getSample(0, n + i) * std::cos(a);
+                im += w * b.getSample(0, n + i) * std::sin(a);
+            }
+            return std::hypot(re, im) / n;
+        };
+        auto together = make();
+        together->setTuning(chord);
+        const auto sound = play(*together, { juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100), juce::MidiMessage::noteOn(1, 64, (juce::uint8) 100),
+                                             juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100) }, 4);
+        const double c4 = 440.0 * std::pow(2.0, -9.0 / 12.0);
+        const double e = level(sound, c4 * 1.25), eEqual = level(sound, c4 * std::pow(2.0, 4.0 / 12.0));
+        const double a = level(sound, c4 * 5.0 / 3.0), aEqual = level(sound, 440.0);
+        check(e > 0.01 && a > 0.01 && e > 20.0 * eEqual && a > 20.0 * aEqual,
+              juce::String::formatted("Chord in one block: E at 5/4 %.3f (equal %.4f), A at 5/3 %.3f (equal %.4f)", e, eEqual, a, aEqual));
     }
     {
         // Plain audio files mapped by the key in their names, and DecentSampler presets
@@ -702,6 +725,92 @@ int main()
         const auto keys = keymap::scan(one);
         check(keys[69] == keymap::plays && keys[60] == keymap::none, "Key band: an #include inside an #include counts from the opened file");
         }
+        root.deleteRecursively();
+    }
+    {
+        // Instruments that are damaged or made to do harm: refused or played, without a crash, an endless wait or a
+        // sound beyond measure
+        const auto root = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
+                                         juce::File::tempDirectory).getFullPathName())).getChildFile("SamplerGuardTest");
+        root.deleteRecursively();
+        root.createDirectory();
+        auto p = make();   // writes the sine sample
+        root.getSiblingFile("TuneSamplerHostTests").getChildFile("sine100ms.wav").copyFileTo(root.getChildFile("a.wav"));
+        const juce::String sample = "<region> sample=a.wav lokey=0 hikey=127 pitch_keycenter=69 ";
+        auto preset = [](const juce::String& effects, const juce::String& tab = {}) {
+            return "<DecentSampler><ui><tab>" + tab + "</tab></ui><groups><group><sample path=\"a.wav\" rootNote=\"69\"/></group></groups><effects>"
+                   + effects + "</effects></DecentSampler>";
+        };
+        juce::String defines, circle, targets;
+        for (char c = 't'; c > 'a'; --c)
+            defines = "#define $v" + juce::String::charToString(c) + " " + juce::String::repeatedString("$v" + juce::String::charToString(c - 1), 10) + "\n" + defines;
+        for (int i = 0; i < 20; ++i)
+        {
+            circle << "<labeled-knob value=\"1\">";
+            for (int j = 0; j < 20; ++j)
+                circle << "<binding type=\"control\" level=\"ui\" position=\"" << j << "\" parameter=\"VALUE\"/>";
+            circle << "</labeled-knob>";
+        }
+        for (int i = 0; i < 400; ++i)
+            targets << "<labeled-knob value=\"nan\"><binding type=\"amp\" level=\"group\" position=\"" << i << "\" parameter=\"AMP_VOLUME\"/></labeled-knob>";
+        const std::pair<const char*, juce::String> files[] = {
+            { "offset.sfz", sample + "offset=99999999999 loop_mode=loop_continuous loop_start=5 loop_end=600" },
+            { "tiny-loop.sfz", sample + "tune=9600 loop_mode=loop_continuous loop_start=5 loop_end=6 loop_crossfade=5" },
+            { "numbers.sfz", "<control> label_cc600=x set_cc600=1 set_hdcc99999=1\n" + sample + "cutoff_oncc512=100 lfo70000_freq=2 eg60000_time1=1 fil65535_type=lpf_2p" },
+            { "itself.sfz", "#define $a $a\n#define $b $b$b\n" + sample + "tune=$a pan=$b" },
+            { "defines.sfz", "#define $va xxxxxxxx\n" + defines + sample + "label=$vt" },
+            { "includes.sfz", "#include \"includes.sfz\"\n#include \"includes.sfz\"\n" + sample },
+            { "deep.dspreset", juce::String::repeatedString("<DecentSampler>", 50000) },
+            { "comment.dspreset", "<!-- " + juce::String::repeatedString("</a>", 60000) + " -->" + juce::String::repeatedString("<a>", 50000) },
+            { "effects.dspreset", preset("<effect type=\"delay\" delayTime=\"nan\" stereoOffset=\"nan\" wetLevel=\"inf\"/><effect type=\"gain\" level=\"1000\"/>"
+                                         "<effect type=\"lowpass\" frequency=\"nan\" resonance=\"inf\"/><effect type=\"phaser\" mix=\"nan\"/>") },
+            { "delays.dspreset", preset(juce::String::repeatedString("<effect type=\"delay\" delayTime=\"1\"/>", 500)) },
+            { "circle.dspreset", preset({}, circle) },
+            { "targets.dspreset", preset({}, targets) } };
+        juce::String wrong;
+        for (const auto& [name, text] : files)
+        {
+            const auto f = root.getChildFile(name);
+            f.replaceWithText(text);
+            p->loadInstrument(f);
+            const auto out = play(*p, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 127) });
+            const float peak = std::max(out.getMagnitude(0, 0, 48000), out.getMagnitude(1, 0, 48000));
+            if (!(peak < 100.0f))
+                wrong << " " << name;
+        }
+        check(wrong.isEmpty(), "Harmful instruments: " + juce::String((int) std::size(files)) + " opened and played"
+                                   + (wrong.isEmpty() ? juce::String() : ", wrong:" + wrong));
+
+        // Names outside the system's code page, for the instrument's folder, its files and the cache
+        const auto abroad = root.getChildFile(juce::String::fromUTF8(u8"\u30d4\u30a2\u30ce \u2605 \u00e9 \ud55c")), inside = abroad.getChildFile(juce::String::fromUTF8(u8"\u9332\u97f3"));
+        inside.createDirectory();
+        const auto wav = juce::String::fromUTF8(u8"\u97f3 \u00e9 A4.wav");
+        root.getChildFile("a.wav").copyFileTo(inside.getChildFile(wav));
+        const auto part = inside.getFileName() + "/" + wav;
+        abroad.getChildFile("plain.sfz").replaceWithText("<region> sample=" + part + " pitch_keycenter=69");
+        abroad.getChildFile(inside.getFileName() + ".sfz").replaceWithText("#include \"plain.sfz\"");
+        abroad.getChildFile("p.dspreset").replaceWithText("<DecentSampler><groups><group><sample path=\"" + part + "\" rootNote=\"69\"/></group></groups></DecentSampler>");
+        writeSoundFont(abroad.getChildFile("s.sf2"));
+        // An SFZ in the system's code page rather than UTF-8 is read as far as it can be
+        const char old[] = "<region> sample=a\xe9\xef.wav lokey\xef""0 key=60\n<region> sample=../a.wav key=69";
+        abroad.getChildFile("old.sfz").replaceWithData(old, sizeof(old) - 1);
+        juce::String silent;
+        for (const auto& f : { abroad.getChildFile("plain.sfz"), abroad.getChildFile(inside.getFileName() + ".sfz"), abroad.getChildFile("p.dspreset"),
+                               inside.getChildFile(wav), abroad.getChildFile("s.sf2"), abroad.getChildFile("old.sfz") })
+        {
+            const auto read = sampler::read({ f, 0, 0, {} }, abroad.getChildFile("cache"), 48000.0, 512, 16);
+            p->loadInstrument(f, 0, 0);
+            if (!read->ok || play(*p, { juce::MidiMessage::noteOn(1, 69, (juce::uint8) 127) }).getMagnitude(0, 0, 48000) < 0.05f)
+                silent << " " << f.getFileName();
+        }
+        check(silent.isEmpty(), "Names in other scripts: six instruments play" + (silent.isEmpty() ? juce::String() : ", silent:" + silent));
+
+        const auto folder = root.getChildFile("x");
+        check(guard::within(folder, "\\\\server\\share\\a.png") == juce::File() && guard::within(folder, "//server/share/a.png") == juce::File()
+                  && guard::within(folder, "\\\\?\\UNC\\server\\share\\a.png") == juce::File() && guard::within(folder, "/\\server/a.png") == juce::File()
+                  && guard::within(folder, "..\\a.wav") == root.getChildFile("a.wav")
+                  && guard::xml("<!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>") == nullptr && guard::xml("<a><b x='>'/><!-- <c> --></a>") != nullptr,
+              "Paths to other computers and entities are not followed; those beside the instrument are");
         root.deleteRecursively();
     }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);

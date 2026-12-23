@@ -36,9 +36,17 @@ async function open(from, path, options = {}) {
 }
 
 // What the visitor gave: into the Library, and the first instrument opens when it is the only one
-async function take(from) {
+async function take(given) {
   engine.start().catch(() => {});   // within the click or drop, so the browser lets it sound
-  const list = await engine.add(from);
+  let from, list;
+  try {
+    from = await given;
+    list = await engine.add(from);
+  } catch (err) {
+    console.error(err);
+    say('ファイルを読み取れませんでした。ファイルが移動されていないか確かめて、もう一度選んでください');
+    return;
+  }
   const audio = [...from.entries.keys()].filter(isAudio);
   if (!list.length && !audio.length) { say('開ける音源がありません。SFZ、SF2、SF3、DecentSampler、WAV、FLAC、OGG、AIFF を開けます'); return; }
   const apart = list.length && !audio.length && list.every((i) => !isSoundFont(i.path));
@@ -85,11 +93,11 @@ let over = 0;
 root.addEventListener('dragenter', (e) => { e.preventDefault(); over++; root.classList.add('is-over'); });
 root.addEventListener('dragover', (e) => e.preventDefault());
 root.addEventListener('dragleave', () => { if (--over <= 0) { over = 0; root.classList.remove('is-over'); } });
-root.addEventListener('drop', async (e) => {
+root.addEventListener('drop', (e) => {
   e.preventDefault();
   over = 0;
   root.classList.remove('is-over');
-  take(await fromDrop(e.dataTransfer));
+  take(fromDrop(e.dataTransfer));
 });
 
 // ---------- the phrase ----------

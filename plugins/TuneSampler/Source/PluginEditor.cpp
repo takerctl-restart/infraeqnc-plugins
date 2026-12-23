@@ -485,11 +485,12 @@ void SamplerEditor::showScreenChoice()
 void SamplerEditor::openInstrument()
 {
     chooser = std::make_unique<juce::FileChooser>("Open an instrument", proc.instrumentFile(), Library::openWildcard());
+    juce::Component::SafePointer<SamplerEditor> safe(this);
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                         [this](const juce::FileChooser& fc) {
+                         [safe](const juce::FileChooser& fc) {
                              const auto file = fc.getResult();
-                             if (file != juce::File())
-                                 open(file);
+                             if (safe != nullptr && file != juce::File())
+                                 safe->open(file);
                          });
 }
 

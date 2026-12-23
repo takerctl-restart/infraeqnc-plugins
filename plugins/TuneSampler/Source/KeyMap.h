@@ -19,6 +19,10 @@ constexpr int numControllers = 512;   // as many as sfizz has
 
 Keys scan(const juce::File& sfz, const Defines& = {});
 
+// Whether its texts, with everything they include and define, come to a size an instrument can have. A few lines that
+// include or define each other over and over would fill the memory when read.
+bool reasonable(const juce::File& sfz, const Defines& = {});
+
 // The <control> header's image and the controllers it names: label_ccN (its name), set_ccN and set_hdccN
 // (its first value)
 struct Controls

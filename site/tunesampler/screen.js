@@ -120,7 +120,7 @@ export class Screen {
         const hw = img.naturalWidth, hh = img.naturalHeight, handle = this.image(el, img, 0, 0, hw, hh);
         const at = (e) => {
           const r = el.getBoundingClientRect(), k = h / r.height;
-          return p.vertical ? 1 - ((e.clientY - r.top) * k - hh / 2) / (h - hh) : ((e.clientX - r.left) * k - hw / 2) / (w - hw);
+          return p.vertical ? 1 - ((e.clientY - r.top) * k - hh / 2) / Math.max(1, h - hh) : ((e.clientX - r.left) * k - hw / 2) / Math.max(1, w - hw);
         };
         const v = bindValue(el, spec, (n) => {
           handle.style.left = `${p.vertical ? (w - hw) / 2 : n * (w - hw)}px`;

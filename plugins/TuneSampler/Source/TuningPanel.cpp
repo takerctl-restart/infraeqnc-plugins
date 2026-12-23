@@ -344,7 +344,7 @@ void TuningPanel::listBoxItemClicked(int row, const juce::MouseEvent&)
     else
     {
         s.mode = tuning::scala;
-        s.scl = r.file.loadFileAsString();
+        s.scl = tuning::loadScl(r.file);
         s.name = r.name;
     }
     // Root and A4 belong to the playing, not to the preset
@@ -363,7 +363,7 @@ void TuningPanel::openScl()
                              const auto file = fc.getResult();
                              if (safe == nullptr || !file.existsAsFile())
                                  return;
-                             const auto text = file.loadFileAsString();
+                             const auto text = tuning::loadScl(file);
                              if (!tuning::parseScl(text).ok())
                              {
                                  juce::AlertWindow::showAsync(juce::MessageBoxOptions()
@@ -418,7 +418,7 @@ void TuningPanel::save()
             }
             // It is now that file: a Scala scale under its name
             s.mode = tuning::scala;
-            s.scl = file.loadFileAsString();
+            s.scl = tuning::loadScl(file);
             safe->proc.setTuning(s);
             safe->refresh();
         };

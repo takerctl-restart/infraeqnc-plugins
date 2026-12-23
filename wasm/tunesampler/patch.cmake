@@ -1,21 +1,9 @@
 # Small changes that let sfizz and JUCE run in a browser's audio thread, made in the build's own checkout.
 #   cmake -DWHAT=sfizz|juce -P patch.cmake      (run in the checkout's folder)
-# Each text must be there (or be changed already), so a new version that differs stops the build.
-function(change file from to)
-    file(READ "${file}" text)
-    string(FIND "${text}" "${to}" done)
-    if(NOT done EQUAL -1)
-        return()
-    endif()
-    string(FIND "${text}" "${from}" at)
-    if(at EQUAL -1)
-        message(FATAL_ERROR "${file}: not found: ${from}")
-    endif()
-    string(REPLACE "${from}" "${to}" text "${text}")
-    file(WRITE "${file}" "${text}")
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/ChangeText.cmake")
 
 if(WHAT STREQUAL "sfizz")
+    include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/PatchSfizz.cmake")   # what the plugin has too
     # Whole samples in memory, and no threads: the audio thread of a page has neither a disk nor threads
     change(src/Config.h.in "loadInRam { false }" "loadInRam { true }")
     change(src/sfizz/FilePool.h "loadInRam { config::loadInRam }" "loadInRam { true }")

@@ -4,7 +4,7 @@ import { extension, isSoundFont } from './files.js';
 
 // The recordings of an instrument, whole and in memory: past this the browser's 4 GB for WebAssembly may not do
 const MAX_BYTES = 1e9;
-const GROWTH = { wav: 2, aif: 2, aiff: 2, flac: 4, ogg: 24, sf2: 1, sf3: 6 };   // in memory, at most, per byte of file
+const GROWTH = { wav: 2, aif: 2, aiff: 2, flac: 4, ogg: 24, sf2: 4, sf3: 6 };   // in memory, at most, per byte of file
 const MAX_MEMORY = 3.4e9;
 
 export class TooLarge extends Error { constructor(bytes) { super('too large'); this.bytes = bytes; } }

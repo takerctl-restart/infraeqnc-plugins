@@ -19,6 +19,9 @@ enum Param { frequency, resonance, gain, roomSize, damping, wetLevel, delayTime,
 // The setting a binding's FX_* parameter name changes; -1 if none here
 int paramFromBinding(const juce::String& name);
 
+// A setting as the file or a binding gives it, made a number the effects can work with
+float limited(double value);
+
 class Effect
 {
 public:

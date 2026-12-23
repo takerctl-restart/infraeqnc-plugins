@@ -1,7 +1,10 @@
 #include "Player.h"
 #include "Formats.h"
+#include "Guard.h"
 #include "SoundFont.h"
 #include <cmath>
+
+namespace sfz { std::string& trustedFolder(); }   // cmake/PatchSfizz.cmake
 
 namespace sampler {
 
@@ -33,7 +36,20 @@ std::shared_ptr<Instrument> read(const Source& source, const juce::File& cacheDi
     synth.setNumVoices(voices);
     for (const auto& [name, text] : ariaProgram.defines)
         synth.addExternalDefinition(name.substring(1).toStdString(), text.toStdString());   // sfizz's names have no $
-    next->ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
+    // An SFZ written here names its files by whole paths, on a server too if the instrument lies on one; one from
+    // elsewhere may not reach for a server (cmake/PatchSfizz.cmake)
+    const auto home = file.getParentDirectory().getFullPathName().replaceCharacter('\\', '/') + "/";
+    sfz::trustedFolder() = play != file && guard::elsewhere(home) ? home.toStdString() : std::string();
+    if (play.existsAsFile() && !keymap::reasonable(play, ariaProgram.defines))
+        play = juce::File();
+    try
+    {
+        next->ok = play.existsAsFile() && synth.loadSfzFile(play.getFullPathName().toStdString());
+    }
+    catch (const std::exception&)   // no memory for it, or a name that is no text
+    {
+        next->ok = false;
+    }
     if (next->ok)
     {
         next->regions = synth.getNumRegions();
@@ -49,7 +65,7 @@ std::shared_ptr<Instrument> read(const Source& source, const juce::File& cacheDi
             for (int i = 0; i < (int) m->elements.size(); ++i)
                 if (m->elements[(size_t) i].interactive())
                     for (int axis = 0; axis < (m->elements[(size_t) i].kind == instui::Kind::xypad ? 2 : 1); ++axis)
-                        m->set(i, axis, saved[i * 2 + axis].getDoubleValue());
+                        m->set(i, axis, guard::number(saved[i * 2 + axis]));
         next->sent.assign(m->targets.size(), -1.0f);
     }
     return next;
@@ -118,6 +134,17 @@ void Player::setFreewheeling(Instrument& in, bool on)
 
 void Player::process(Instrument& in, juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, const Common& common)
 {
+    // sfizz and the effects take up to the block size they were told; a longer block goes through in parts
+    const int n = buffer.getNumSamples();
+    for (int pos = 0; pos < n; pos += maxBlock)
+    {
+        juce::AudioBuffer<float> part(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), pos, std::min(maxBlock, n - pos));
+        render(in, part, midi, pos, pos + maxBlock >= n, common);
+    }
+}
+
+void Player::render(Instrument& in, juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int from, bool last, const Common& common)
+{
     const int n = buffer.getNumSamples();
     auto& synth = in.synth;
     auto& sent = in.sent;
@@ -135,8 +162,11 @@ void Player::process(Instrument& in, juce::AudioBuffer<float>& buffer, const juc
     const float sense = common.velocity;
     for (const auto m : midi)
     {
+        // The part's own messages; what lies outside the block goes to its ends
+        if ((m.samplePosition < from && from > 0) || (m.samplePosition >= from + n && !last))
+            continue;
         const auto& msg = m.getMessage();
-        const int at = juce::jlimit(0, n - 1, m.samplePosition);
+        const int at = juce::jlimit(0, n - 1, m.samplePosition - from);
         if (msg.isNoteOn())
         {
             // A note keeps the key it started on, so it stops even if Transpose moved meanwhile
@@ -197,14 +227,8 @@ void Player::process(Instrument& in, juce::AudioBuffer<float>& buffer, const juc
         }
     }
 
-    // sfizz renders up to its block size at a time
     float* out[2] = { buffer.getWritePointer(0), buffer.getWritePointer(1) };
-    for (int pos = 0; pos < n; pos += maxBlock)
-    {
-        const int len = std::min(maxBlock, n - pos);
-        float* part[2] = { out[0] + pos, out[1] + pos };
-        synth.renderBlock(part, (size_t) len, 1);
-    }
+    synth.renderBlock(out, (size_t) n, 1);
     if (model != nullptr)
         model->chain->process(buffer, n);
     // Width narrows the two sides towards their middle; Pan then turns one side down (a balance)

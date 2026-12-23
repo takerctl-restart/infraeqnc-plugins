@@ -1,4 +1,5 @@
 #include "KeyMap.h"
+#include "Guard.h"
 #include <string>
 
 namespace keymap {
@@ -32,6 +33,12 @@ struct Scanner
     Controls controls;
     juce::File root;              // the instrument's folder: paths count from it
     juce::String defaultPath;
+    int files = 0;                // read so far, and the characters in them once their names are filled in
+    juce::int64 characters = 0;
+    bool tooMuch = false;
+    static constexpr int maxFiles = 4096;
+    static constexpr juce::int64 maxCharacters = 128 * 1024 * 1024;
+    static constexpr size_t maxLine = 1024 * 1024;
 
     // An opcode of the <control> header
     void control(const juce::String& op, const juce::String& value)
@@ -40,13 +47,16 @@ struct Scanner
         if (op == "default_path")
             defaultPath = value.replace("\\", "/");
         else if (op == "image")
-            controls.image = root.getChildFile(defaultPath + value.replace("\\", "/"));
+            controls.image = guard::within(root, defaultPath + value);
         else if (op.startsWith("label_cc"))
-            controls.labels.emplace_back(number("label_cc"), value);
+        {
+            if (juce::isPositiveAndBelow(number("label_cc"), numControllers))
+                controls.labels.emplace_back(number("label_cc"), value);
+        }
         else if (op.startsWith("set_hdcc"))
-            controls.defaults[number("set_hdcc")] = juce::jlimit(0.0f, 1.0f, value.getFloatValue());
+            controls.defaults[number("set_hdcc")] = juce::jlimit(0.0f, 1.0f, (float) guard::number(value));
         else if (op.startsWith("set_cc"))
-            controls.defaults[number("set_cc")] = juce::jlimit(0.0f, 1.0f, value.getFloatValue() / 127.0f);
+            controls.defaults[number("set_cc")] = juce::jlimit(0.0f, 1.0f, (float) guard::number(value) / 127.0f);
     }
 
     void endRegion()
@@ -80,18 +90,43 @@ struct Scanner
         return nullptr;
     }
 
-    juce::String expand(juce::String text) const
+    juce::String expand(juce::String text)
     {
+        if (!text.containsChar('$'))
+            return text;
         // Longest names first, so $A does not eat the start of $AB
+        // (as a std::string, once through for each name: juce::String::replace copies the whole text at each place)
+        auto now = text.toStdString();
         for (auto it = defines.rbegin(); it != defines.rend(); ++it)
-            text = text.replace(it->first, it->second);
-        return text;
+        {
+            const auto name = it->first.toStdString(), value = it->second.toStdString();
+            std::string next;
+            size_t from = 0;
+            for (size_t at; (at = now.find(name, from)) != std::string::npos; from = at + name.size())
+            {
+                next.append(now, from, at - from).append(value);
+                if (next.size() > maxLine)
+                {
+                    tooMuch = true;
+                    return {};
+                }
+            }
+            if (from > 0)
+                now = next.append(now, from, std::string::npos);
+        }
+        return juce::String::fromUTF8(now.data(), (int) now.size());
     }
 
     void file(const juce::File& f, int depth)
     {
-        if (depth > 8 || !f.existsAsFile())
+        if (tooMuch || depth > 32 || !f.existsAsFile())
             return;
+        characters += f.getSize();
+        if (++files > maxFiles || f.getSize() > guard::maxText || characters > maxCharacters)
+        {
+            tooMuch = true;
+            return;
+        }
         juce::String level;
         const auto text = f.loadFileAsString();
         // Comments out
@@ -114,6 +149,8 @@ struct Scanner
         }
         for (auto line : juce::StringArray::fromLines(juce::String::fromUTF8(clean.data(), (int) clean.size())))
         {
+            if (tooMuch)
+                return;
             line = line.trim();
             if (line.startsWith("#define"))
             {
@@ -127,10 +164,11 @@ struct Scanner
             {
                 const auto path = line.fromFirstOccurrenceOf("\"", false, false).upToLastOccurrenceOf("\"", false, false);
                 // Every #include counts from the folder of the file that was opened, nested ones too
-                file(root.getChildFile(expand(path).replace("\\", "/")), depth + 1);
+                file(guard::within(root, expand(path)), depth + 1);
                 continue;
             }
             line = expand(line);
+            characters += line.length();
             // Headers and opcodes in the order they come; values here never hold spaces
             for (int i = 0; i < line.length();)
             {
@@ -232,6 +270,15 @@ Keys scan(const juce::File& sfz, const Defines& defines)
         if (s.switches[(size_t) k])
             s.keys[(size_t) k] = keyswitch;
     return s.keys;
+}
+
+bool reasonable(const juce::File& sfz, const Defines& defines)
+{
+    Scanner s;
+    s.defines = defines;
+    s.root = sfz.getParentDirectory();
+    s.file(sfz, 0);
+    return !s.tooMuch;
 }
 
 } // namespace keymap

@@ -154,6 +154,8 @@ void SamplerProcessor::handleAsyncUpdate()
 
 void SamplerProcessor::applyPendingProgram()
 {
+    if (const int index = pendingIndex.exchange(-1); juce::isPositiveAndBelow(index, (int) presets.size()))
+        setCurrentProgram(index);
     const int pending = pendingProgram.exchange(-1);
     if (pending < 0 || presets.empty())
         return;
@@ -166,32 +168,26 @@ void SamplerProcessor::applyPendingProgram()
         }
 }
 
-int SamplerProcessor::currentPresetIndex() const
-{
-    const int bank = state.state.getProperty(kBankProperty, -1), program = state.state.getProperty(kProgramProperty, -1);
-    for (size_t i = 0; i < presets.size(); ++i)
-        if (presets[i].bank == bank && presets[i].program == program)
-            return (int) i;
-    return -1;
-}
-
 int SamplerProcessor::getCurrentProgram() { return std::max(0, currentPresetIndex()); }
 
 const juce::String SamplerProcessor::getProgramName(int index)
 {
+    std::lock_guard<std::mutex> lock(presetLock);
     return juce::isPositiveAndBelow(index, (int) presets.size()) ? presets[(size_t) index].name : juce::String();
 }
 
 void SamplerProcessor::setCurrentProgram(int index)
 {
-    if (!juce::isPositiveAndBelow(index, (int) presets.size()) || index == currentPresetIndex())
+    if (!juce::isPositiveAndBelow(index, numPresets.load()) || index == currentPresetIndex())
         return;
-    const auto& p = presets[(size_t) index];
     if (juce::MessageManager::existsAndIsCurrentThread())
+    {
+        const auto p = presets[(size_t) index];
         openInstrument(instrumentFile(), p.bank, p.program);
+    }
     else
     {
-        pendingProgram = p.bank * 128 + p.program;
+        pendingIndex = index;
         triggerAsyncUpdate();
     }
 }
@@ -231,10 +227,15 @@ void SamplerProcessor::setTuning(const tuning::Settings& t)
 
 void SamplerProcessor::request(const juce::File& file, int bank, int program, const juce::String& controls)
 {
-    presets.clear();
-    if (isSoundFont(file))
+    auto found = isSoundFont(file) ? sf2::presets(file) : std::vector<sf2::Preset>();
     {
-        presets = sf2::presets(file);
+        std::lock_guard<std::mutex> lock(presetLock);
+        std::swap(presets, found);
+        numPresets = (int) presets.size();
+    }
+    presetIndex = -1;
+    if (!presets.empty())
+    {
         const sf2::Preset* chosen = presets.empty() ? nullptr : &presets.front();
         for (const auto& p : presets)
             if (p.bank == bank && p.program == program)
@@ -243,6 +244,7 @@ void SamplerProcessor::request(const juce::File& file, int bank, int program, co
         {
             bank = chosen->bank;
             program = chosen->program;
+            presetIndex = (int) (chosen - presets.data());
         }
     }
     // A file that is missing now keeps its path (and preset), so the project finds it again once the file is back

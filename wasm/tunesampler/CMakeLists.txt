@@ -73,18 +73,31 @@ set_target_properties(tunesampler PROPERTIES SUFFIX ".js" RUNTIME_OUTPUT_DIRECTO
 # What the page has to pass on with it
 include("${REPO}/cmake/SfizzNotices.cmake")
 sfizz_notices(notices "${sfizz_SOURCE_DIR}")
-file(READ "${juce_SOURCE_DIR}/modules/juce_core/zip/zlib/README" zlib)
+set(juceParts "")
+foreach(part
+        "zlib|juce_core/zip/zlib/README"
+        "libpng|juce_graphics/image_formats/pnglib/LICENSE"
+        "Independent JPEG Group's jpeglib|juce_graphics/image_formats/jpglib/README"
+        "HarfBuzz|juce_graphics/fonts/harfbuzz/COPYING"
+        "SheenBidi|juce_graphics/unicode/sheenbidi/LICENSE")
+    string(REPLACE "|" ";" part "${part}")
+    list(GET part 0 title)
+    list(GET part 1 path)
+    file(READ "${juce_SOURCE_DIR}/modules/${path}" text)
+    string(APPEND juceParts "\n\n==============================================================================\n${title}, in JUCE\n==============================================================================\n\n${text}")
+endforeach()
+file(READ "${REPO}/cmake/dist/COPYING-AGPL-3.0.txt" agpl)
 file(WRITE "${REPO}/site/tunesampler/licences.txt" "Third-party notices for tunesampler.wasm
 
 tunesampler.wasm is the TuneSampler plugin's own code with sfizz and parts of JUCE 8 (https://juce.com). JUCE is used
 under the GNU Affero General Public License v3 (https://www.gnu.org/licenses/agpl-3.0.html), so tunesampler.wasm is
 under that licence too. Its source, and how it is built, is at https://github.com/takerctl-restart/infraeqnc-plugins
 (wasm/tunesampler).
-${notices}
+${notices}${juceParts}
 
 
 ==============================================================================
-zlib, in JUCE
+GNU Affero General Public License v3
 ==============================================================================
 
-${zlib}")
+${agpl}")

@@ -1,4 +1,5 @@
 #include "InstrumentScreen.h"
+#include "Guard.h"
 #include "infraeqnc/InfraeqncLookAndFeel.h"
 
 namespace {
@@ -17,7 +18,8 @@ juce::Colour colourAttr(const juce::XmlElement& x, const char* name, juce::Colou
 
 juce::Image imageAt(const juce::File& folder, const juce::String& path)
 {
-    return path.isEmpty() ? juce::Image() : juce::ImageCache::getFromFile(folder.getChildFile(path.replaceCharacter('\\', '/')));
+    const auto file = guard::within(folder, path);
+    return file == juce::File() ? juce::Image() : juce::ImageCache::getFromFile(file);
 }
 
 // An image strip's first frame, or the whole image
@@ -28,8 +30,8 @@ void drawFrame(juce::Graphics& g, const juce::Image& img, juce::Rectangle<float>
         return;
     frames = std::max(1, frames);
     frame = juce::jlimit(0, frames - 1, frame);
-    const int fw = horizontal ? img.getWidth() / frames : img.getWidth();
-    const int fh = horizontal ? img.getHeight() : img.getHeight() / frames;
+    const int fw = std::max(1, horizontal ? img.getWidth() / frames : img.getWidth());
+    const int fh = std::max(1, horizontal ? img.getHeight() : img.getHeight() / frames);
     const auto part = img.getClippedImage({ horizontal ? frame * fw : 0, horizontal ? 0 : frame * fh, fw, fh });
     g.drawImage(part, box, keepRatio ? juce::RectanglePlacement::centred : juce::RectanglePlacement::stretchToFit);
 }
@@ -430,7 +432,7 @@ public:
                 {
                     const auto img = imageAt(model.folder, x.getStringAttribute("path"));
                     const bool strip = x.hasAttribute("numFrames");
-                    g.setOpacity((float) x.getDoubleAttribute("opacity", 1.0));
+                    g.setOpacity((float) guard::number(x, "opacity", 1.0));
                     drawFrame(g, img, e.box, strip ? x.getIntAttribute("numFrames", 1) : 1,
                               x.getStringAttribute("sourceFormat").startsWith("horizontal"), 0,
                               !x.getStringAttribute("aspectRatioMode").equalsIgnoreCase("stretch"));
@@ -445,22 +447,22 @@ public:
                     const int vf = v == "top" ? juce::Justification::top : v == "bottom" ? juce::Justification::bottom : juce::Justification::verticallyCentred;
                     just = juce::Justification(hf | vf);
                     g.setColour(colourAttr(x, "textColor", juce::Colours::white));
-                    g.setFont(juce::FontOptions((float) x.getDoubleAttribute("textSize", 12.0)));
+                    g.setFont(juce::FontOptions((float) guard::number(x, "textSize", 12.0)));
                     g.drawFittedText(x.getStringAttribute("text"), e.box.toNearestInt(), just, 3);
                     break;
                 }
                 case Kind::rect:
                     g.setColour(colourAttr(x, "fillColor", juce::Colour(0xff808080)));
                     g.fillRect(e.box);
-                    if (x.getDoubleAttribute("borderThickness") > 0.0)
+                    if (guard::number(x, "borderThickness") > 0.0)
                     {
                         g.setColour(colourAttr(x, "borderColor", juce::Colours::transparentBlack));
-                        g.drawRect(e.box, (float) x.getDoubleAttribute("borderThickness"));
+                        g.drawRect(e.box, (float) guard::number(x, "borderThickness"));
                     }
                     break;
                 case Kind::line:
                     g.setColour(colourAttr(x, "lineColor", juce::Colours::white));
-                    g.drawLine(e.line, (float) x.getDoubleAttribute("lineThickness", 1.0));
+                    g.drawLine(e.line, (float) guard::number(x, "lineThickness", 1.0));
                     break;
                 default:
                     break;
@@ -574,7 +576,7 @@ bool InstrumentScreen::rebuild()
         w->index = i;
         w->kind = e.kind;
         const auto& x = e.xml;
-        w->disabledOpacity = (float) x.getDoubleAttribute("disabledOpacity", 0.5);
+        w->disabledOpacity = (float) guard::number(x, "disabledOpacity", 0.5);
         const auto tip = x.getStringAttribute("tooltip");
         if (e.kind == Kind::knob)
         {
@@ -583,7 +585,7 @@ bool InstrumentScreen::rebuild()
             k->label = x.getStringAttribute("label");
             k->showLabel = model->generic || x.getBoolAttribute("showLabel", x.getTagName() == "labeled-knob");
             k->textColour = model->generic ? ix::colour::dim : colourAttr(x, "textColor", juce::Colours::white);
-            k->textSize = model->generic ? 12.0f : (float) x.getDoubleAttribute("textSize", 12.0);
+            k->textSize = model->generic ? 12.0f : (float) guard::number(x, "textSize", 12.0);
             const auto style = x.getStringAttribute("style", "rotary_vertical_drag").toLowerCase();
             using S = juce::Slider;
             S::SliderStyle st = S::RotaryVerticalDrag;
@@ -600,7 +602,7 @@ bool InstrumentScreen::rebuild()
             const double lo = std::min(e.minValue, e.maxValue), hi = std::max(e.minValue, e.maxValue);
             s.setRange(lo, hi > lo ? hi : lo + 1.0, e.whole ? 1.0 : 0.0);
             s.setNumDecimalPlacesToDisplay(e.whole ? 0 : hi - lo >= 100.0 ? 0 : hi - lo >= 10.0 ? 1 : 2);
-            s.setDoubleClickReturnValue(true, x.getDoubleAttribute("defaultValue", e.initial));
+            s.setDoubleClickReturnValue(true, guard::number(x, "defaultValue", e.initial));
             if (model->generic)
             {
                 // Like the common knobs beside it: the value as plain text
@@ -692,7 +694,7 @@ bool InstrumentScreen::rebuild()
         else if (e.kind == Kind::xypad)
         {
             auto p = std::make_unique<XyPad>();
-            p->marker = (float) x.getDoubleAttribute("markerDiameter", 10.0);
+            p->marker = (float) guard::number(x, "markerDiameter", 10.0);
             p->background = colourAttr(x, "bgColor", p->background);
             p->outline = colourAttr(x, "outlineColor", p->outline);
             p->markerFill = colourAttr(x, "markerFillColor", p->markerFill);

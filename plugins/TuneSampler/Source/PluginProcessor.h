@@ -43,10 +43,13 @@ public:
     const juce::String getName() const override { return "TuneSampler"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    // Releases, reverbs and delays go on after the last note; how long is the instrument's own. Long enough for most, so a
+    // host that stops asking for sound after the tail does not cut them
+    double getTailLengthSeconds() const override { return 10.0; }
 
     // A SoundFont's presets are the host's programs; any other instrument has one
-    int getNumPrograms() override { return std::max(1, (int) presets.size()); }
+    // (a host may ask from any thread)
+    int getNumPrograms() override { return std::max(1, numPresets.load()); }
     int getCurrentProgram() override;
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;
@@ -72,7 +75,7 @@ public:
     static bool isSoundFont(const juce::File& f) { return sampler::isSoundFont(f); }
     // The loaded SoundFont's presets (message thread), and the one playing as (bank, program); -1 without one
     const std::vector<sf2::Preset>& soundFontPresets() const { return presets; }
-    int currentPresetIndex() const;
+    int currentPresetIndex() const { return presetIndex.load(); }
     // What each key does in the loaded instrument (message thread)
     const keymap::Keys& keyMap() const { return shown->keys; }
     // How the keys are tuned (message thread); kept in the saved state
@@ -127,7 +130,10 @@ private:
 
     std::mutex synthLock;            // over the live instrument and its settings; never held while one is read
     std::atomic<int> pendingProgram { -1 };   // bank * 128 + program from MIDI, waiting for the message thread
-    std::vector<sf2::Preset> presets;
+    std::atomic<int> pendingIndex { -1 };     // a preset the host asked for off the message thread, waiting for it
+    std::vector<sf2::Preset> presets;         // changed on the message thread, under presetLock; read there, or under it
+    std::mutex presetLock;
+    std::atomic<int> numPresets { 0 }, presetIndex { -1 };
     tuning::Settings tuningSettings; // changed under synthLock, on the message thread
     int loads = 0, shownNumber = 0;
     std::atomic<juce::uint32> dirtySlots { 0 };   // host parameters moved off the message thread

@@ -2,6 +2,7 @@
 // a Root holds entries { path, size, bytes(): Promise<ArrayBuffer>, url(): Promise<string> }, its paths starting with /in/<number>/<name>/.
 
 const TEXT = new Set(['sfz', 'sfzh', 'txt', 'xml', 'ariax', 'dspreset', 'inc', 'h']);
+const MAX_TEXT = 16 * 1024 * 1024;   // as in the plugin (Guard.h)
 const MEDIA = new Set(['wav', 'flac', 'ogg', 'aif', 'aiff', 'mp3', 'wv', 'sf2', 'sf3', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'pdf', 'zip', 'exe', 'dll']);
 export const extension = (path) => path.slice(path.lastIndexOf('/') + 1).match(/\.([^.]+)$/)?.[1].toLowerCase() ?? '';
 export const baseName = (path) => path.slice(path.lastIndexOf('/') + 1);
@@ -24,7 +25,7 @@ export class Root {
   }
   // As Windows finds it: upper and lower case are the same
   find(path) { return this.entries.get(path) ?? this.entries.get(this.lower.get(path.toLowerCase())); }
-  isText(e) { const ext = extension(e.path); return TEXT.has(ext) || (!MEDIA.has(ext) && e.size < 262144); }
+  isText(e) { const ext = extension(e.path); return TEXT.has(ext) ? e.size <= MAX_TEXT : !MEDIA.has(ext) && e.size < 262144; }
   // What the worker is given: every text, and the names of the rest
   async texts() {
     return this.known ??= await Promise.all([...this.entries.values()].map(async (e) => [e.path, this.isText(e) ? await e.bytes() : null]));

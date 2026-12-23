@@ -51,6 +51,8 @@ Scl parseScl(const juce::String& text)
             if (!token.containsOnly("0123456789"))
                 return {};
             count = token.getIntValue();
+            if (count > 4096)
+                return {};
             continue;
         }
         if ((int) s.degrees.size() >= count)
@@ -66,12 +68,16 @@ Scl parseScl(const juce::String& text)
                 return {};
             cents = centsOf(num / den);
         }
+        if (!(std::abs(cents) <= 120000.0))   // a hundred octaves; not a number is not either
+            return {};
         s.degrees.push_back(cents);
     }
     if (count <= 0 || (int) s.degrees.size() != count)
         return {};
     return s;
 }
+
+juce::String loadScl(const juce::File& file) { return file.getSize() > 1024 * 1024 ? juce::String() : file.loadFileAsString(); }
 
 juce::String writeScl(const juce::String& description, const std::vector<double>& degrees)
 {

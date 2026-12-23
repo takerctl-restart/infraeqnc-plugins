@@ -49,6 +49,7 @@ struct Scl
     double stepCents(int step) const;
 };
 Scl parseScl(const juce::String& text);
+juce::String loadScl(const juce::File&);   // a Scala file's text; empty for one far larger than a scale
 juce::String writeScl(const juce::String& description, const std::vector<double>& degrees);
 
 // The cents a new note gets above (or below) the lowest note held, for Chord
