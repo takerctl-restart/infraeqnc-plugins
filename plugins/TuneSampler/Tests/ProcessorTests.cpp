@@ -394,7 +394,7 @@ int main()
         const auto temp = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
                                          juce::File::tempDirectory).getFullPathName()));
         auto p = make(); // writes the sine sample
-        const auto sine = temp.getChildFile("TuneSamplerHostTests").getChildFile("sine100ms.wav");
+        const auto sine = temp.getChildFile("TuneSamplerTests").getChildFile("sine100ms.wav");
         const auto root = temp.getChildFile("SamplerFormatsTest");
         root.deleteRecursively();
         const auto kit = root.getChildFile("Piano");
@@ -735,7 +735,7 @@ int main()
         root.deleteRecursively();
         root.createDirectory();
         auto p = make();   // writes the sine sample
-        root.getSiblingFile("TuneSamplerHostTests").getChildFile("sine100ms.wav").copyFileTo(root.getChildFile("a.wav"));
+        root.getSiblingFile("TuneSamplerTests").getChildFile("sine100ms.wav").copyFileTo(root.getChildFile("a.wav"));
         const juce::String sample = "<region> sample=a.wav lokey=0 hikey=127 pitch_keycenter=69 ";
         auto preset = [](const juce::String& effects, const juce::String& tab = {}) {
             return "<DecentSampler><ui><tab>" + tab + "</tab></ui><groups><group><sample path=\"a.wav\" rootNote=\"69\"/></group></groups><effects>"

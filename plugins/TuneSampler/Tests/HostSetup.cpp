@@ -1,5 +1,6 @@
 // Gives the host tests (shared/Tests/HostTests.cpp) something to play: 0.1 s of a 440 Hz sine (44 whole cycles),
-// looped, as an SFZ instrument written to a folder under TEMP (testpar gives each test its own TEMP).
+// looped, as an SFZ instrument written to a folder under TEMP named after the test program,
+// so two programs running at once (ctest --parallel) do not replace each other's files.
 // The sample is shorter than what sfizz reads at load time (8192 frames), so it never streams from disk: under a
 // busy machine a stream that comes late ends the note, and the tests would fail by chance.
 #include "../Source/PluginProcessor.h"
@@ -10,7 +11,7 @@ void hostTestSetup(juce::AudioProcessor& p)
     auto& proc = dynamic_cast<SamplerProcessor&>(p);
     const juce::File dir = juce::File(juce::SystemStats::getEnvironmentVariable("TEMP", juce::File::getSpecialLocation(
                                                                                     juce::File::tempDirectory).getFullPathName()))
-                               .getChildFile("TuneSamplerHostTests");
+                               .getChildFile(juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFileNameWithoutExtension());
     dir.createDirectory();
     const auto wav = dir.getChildFile("sine100ms.wav");
     if (!wav.existsAsFile())
