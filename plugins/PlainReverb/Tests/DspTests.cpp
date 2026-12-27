@@ -1,7 +1,7 @@
 // Measures the reverb the way a room is measured: from its impulse response.
-//   ReverbTests                        the checks
-//   ReverbTests --measure              the figures for every type
-//   ReverbTests --render <out.wav> <in.wav> [name=value ...]   a listening example
+//   PlainReverbTests                        the checks
+//   PlainReverbTests --measure              the figures for every type
+//   PlainReverbTests --render <out.wav> <in.wav> [name=value ...]   a listening example
 
 #include "ReverbEngine.h"
 #include "SpatialEngine.h"
@@ -681,7 +681,7 @@ void writeWav(const std::string& path, const Stereo& x, double fs)
         }
 }
 
-// ReverbTests --render <out.wav> <in.wav> [name=value ...]: names are those of Params; seconds=, tail=, gain=
+// PlainReverbTests --render <out.wav> <in.wav> [name=value ...]: names are those of Params; seconds=, tail=, gain=
 int render(int argc, char** argv)
 {
     double fs = 48000, seconds = 1e9, tail = 4, gain = 1, freezeAt = -1, spacePan = -1;

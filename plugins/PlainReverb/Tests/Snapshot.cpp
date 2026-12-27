@@ -1,5 +1,5 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
-// Usage: ReverbShot <outDir> <name> [sound.wav seconds [preset [freeze]]]
+// Usage: PlainReverbShot <outDir> <name> [sound.wav seconds [preset [freeze]]]
 //   -> <name>_snapshot.png and <name>_snapshot_2.0x.png, after so many seconds of the sound; preset is the number of
 //      a factory preset, and with a sixth argument the last two seconds are frozen
 #include "../Source/PluginEditor.h"
@@ -10,7 +10,7 @@ int main(int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::puts("usage: ReverbShot <outDir> <name> [sound.wav seconds [preset [freeze]]]");
+        std::puts("usage: PlainReverbShot <outDir> <name> [sound.wav seconds [preset [freeze]]]");
         return 1;
     }
     juce::ScopedJuceInitialiser_GUI init;

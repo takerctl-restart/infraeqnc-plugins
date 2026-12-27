@@ -46,7 +46,7 @@ private:
 };
 
 // Shown in the window and to the host; the folder of the user presets too
-inline constexpr const char* kName = "Reverb";
+inline constexpr const char* kName = "PlainReverb";
 
 class ReverbProcessor : public juce::AudioProcessor
 {

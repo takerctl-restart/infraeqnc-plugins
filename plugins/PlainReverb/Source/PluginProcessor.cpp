@@ -30,7 +30,7 @@ ReverbProcessor::ReverbProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      state(*this, nullptr, "Reverb", createLayout()),
+      state(*this, nullptr, "Reverb", createLayout()), // the name of the trial version, so its songs still load
       // Mix depends on where the plugin sits (100 % on a send), and a held sound should not let go
       presets(state, kName, factoryPresets(), { ParamId::mix, ParamId::freeze }),
       currentProgram(kDefaultPreset)
