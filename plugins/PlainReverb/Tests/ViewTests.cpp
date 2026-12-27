@@ -101,6 +101,28 @@ int main()
         r.set(ParamId::preSync, 1.0f);
         check(near(r.proc.params(120.0).preDelay, 0.125, 0.001), "a synced 1/16 at 120 bpm is 125 ms");
     }
+    {
+        // One broken block from another plugin must not stay in the reverb
+        Rig r;
+        r.proc.prepareToPlay(48000.0, 512);
+        juce::AudioBuffer<float> buf(2, 512);
+        juce::MidiBuffer midi;
+        float peak = 0.0f;
+        bool finite = true;
+        for (int b = 0; b < 200; ++b)
+        {
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < 512; ++i)
+                    buf.setSample(c, i, b == 20 ? (i % 3 == 0 ? std::numeric_limits<float>::quiet_NaN() : i % 3 == 1 ? std::numeric_limits<float>::infinity() : -1.0e30f)
+                                                : 0.1f * std::sin(0.05f * (float) (b * 512 + i)));
+            r.proc.processBlock(buf, midi);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < 512; ++i)
+                    finite = finite && std::isfinite(buf.getSample(c, i));
+            peak = juce::jmax(peak, buf.getMagnitude(0, 512));
+        }
+        check(finite && peak < 1.0f, "a block of NaN, infinity and huge values is taken as silence: peak " + juce::String(peak, 2));
+    }
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;
 }

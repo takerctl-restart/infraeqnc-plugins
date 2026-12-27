@@ -144,8 +144,14 @@ void ReverbProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
 
     float* l = buffer.getWritePointer(0);
     float* r = buffer.getWritePointer(1);
+    // A broken sample from the plugin before this one would circulate for ever: it counts as silence
     for (int i = 0; i < n; ++i)
+    {
+        for (float* x : { l + i, r + i })
+            if (! (std::abs(*x) < 1.0e4f)) // also true for NaN
+                *x = 0.0f;
         input.push(0.5f * (l[i] + r[i]));
+    }
     engine.process(l, r, n);
     for (int i = 0; i < n; ++i)
         output.push(l[i], r[i]);
