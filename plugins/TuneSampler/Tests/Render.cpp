@@ -3,6 +3,8 @@
 //   TuneSamplerRender <instrument> <bank> <program> <out.wav> [note ...]
 // Each note sounds for 1.5 s and is released for 1 s (velocity 100); without notes, C4 E4 G4 C5 one by one and
 // then together.
+//   TuneSamplerRender --phrase <instrument> <bank> <program> <out.wav> <notes.txt>
+// plays a phrase: each line of the text is a note's start and length in seconds, its number and its velocity.
 //   TuneSamplerRender --controls <instrument> [note ...]
 // lists the instrument's controls and, for each, how far the first note moves between its lowest and highest value
 // (as the difference of the two sounds, in dB under the louder; round robins and random opcodes move it too: see the
@@ -180,11 +182,64 @@ static int writeFlac(const juce::File& list)
     return 0;
 }
 
+static bool writeWav(const juce::File& file, const juce::AudioBuffer<float>& out, double rate)
+{
+    std::printf("peak %.3f, rms %.4f\n", out.getMagnitude(0, out.getNumSamples()), out.getRMSLevel(0, 0, out.getNumSamples()));
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    auto stream = std::make_unique<juce::FileOutputStream>(file);
+    std::unique_ptr<juce::AudioFormatWriter> writer(wav.createWriterFor(stream.get(), rate, 2, 24, {}, 0));
+    if (writer == nullptr)
+        return false;
+    stream.release();
+    return writer->writeFromAudioSampleBuffer(out, 0, out.getNumSamples());
+}
+
+static int playPhrase(char** argv)
+{
+    constexpr double rate = 48000.0;
+    constexpr int block = 512;
+    juce::MidiBuffer all;
+    double end = 0.0;
+    for (const auto& line : juce::StringArray::fromLines(fileArgument(6, argv).loadFileAsString()))
+    {
+        const auto v = juce::StringArray::fromTokens(line, " ", "");
+        if (v.size() != 4)
+            continue;
+        const double from = v[0].getDoubleValue(), to = from + v[1].getDoubleValue();
+        all.addEvent(juce::MidiMessage::noteOff(1, v[2].getIntValue()), (int) (to * rate));
+        all.addEvent(juce::MidiMessage::noteOn(1, v[2].getIntValue(), (juce::uint8) v[3].getIntValue()), (int) (from * rate));
+        end = std::max(end, to);
+    }
+    SamplerProcessor p;
+    p.setNonRealtime(true);
+    p.prepareToPlay(rate, block);
+    if (!p.loadInstrument(fileArgument(2, argv), juce::String(argv[3]).getIntValue(), juce::String(argv[4]).getIntValue()))
+    {
+        std::puts("could not load the instrument");
+        return 1;
+    }
+    const int blocks = (int) ((end + 1.0) * rate) / block;
+    juce::AudioBuffer<float> out(2, blocks * block), buf(2, block);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < blocks; ++b)
+    {
+        midi.clear();
+        midi.addEvents(all, b * block, block, -b * block);
+        p.processBlock(buf, midi);
+        for (int c = 0; c < 2; ++c)
+            out.copyFrom(c, b * block, buf, c, 0, block);
+    }
+    return writeWav(fileArgument(5, argv), out, rate) ? 0 : 1;
+}
+
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc == 3 && juce::String(argv[1]) == "--flac")
         return writeFlac(fileArgument(2, argv));
+    if (argc == 7 && juce::String(argv[1]) == "--phrase")
+        return playPhrase(argv);
     if (argc >= 3 && juce::String(argv[1]) == "--controls")
         return listControls(argc, argv);
     if (argc < 5)
@@ -229,15 +284,5 @@ int main(int argc, char** argv)
                 out.copyFrom(c, pos, buf, c, 0, len);
         }
 
-    std::printf("peak %.3f, rms %.4f\n", out.getMagnitude(0, out.getNumSamples()), out.getRMSLevel(0, 0, out.getNumSamples()));
-    const juce::File file = fileArgument(4, argv);
-    file.deleteFile();
-    juce::WavAudioFormat wav;
-    auto stream = std::make_unique<juce::FileOutputStream>(file);
-    std::unique_ptr<juce::AudioFormatWriter> writer(wav.createWriterFor(stream.get(), rate, 2, 24, {}, 0));
-    if (writer == nullptr)
-        return 1;
-    stream.release();
-    writer->writeFromAudioSampleBuffer(out, 0, out.getNumSamples());
-    return 0;
+    return writeWav(fileArgument(4, argv), out, rate) ? 0 : 1;
 }
