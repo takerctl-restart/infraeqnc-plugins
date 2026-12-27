@@ -32,8 +32,10 @@ struct Params
     double lowHz = 250.0;
     double highRatio = 0.4;   // decay time above highHz, relative to decay
     double highHz = 5000.0;
-    double lowCutHz = 20.0;   // of what enters the reverb; 20 and 20000 are off
-    double highCutHz = 20000.0;
+    // The range that gets reverb, 24 dB per octave outside it. Only what enters the reverb is cut, the dry
+    // sound stays whole. 20 and 20000 are off.
+    double rangeLowHz = 20.0;
+    double rangeHighHz = 20000.0;
     double ducking = 0.0;     // 0..1, how far the reverb steps back while the input plays (24 dB at 1)
     double mix = 0.3;         // 0..1, equal power
     bool freeze = false;      // hold what is circulating, let nothing new in
@@ -77,11 +79,11 @@ private:
         float linear(double d) const { const int i = (int) d; const float t = (float) (d - i); return at(i) + t * (at(i + 1) - at(i)); }
     };
 
-    struct Cut // second-order Butterworth, both channels
+    struct Section // second order, both channels
     {
         float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
         float z[2][2] {};
-        void set(double hz, double fs, bool highPass);
+        void set(double hz, double q, double fs, bool highPass);
         float process(int ch, float x)
         {
             const float y = b0 * x + z[ch][0];
@@ -89,6 +91,23 @@ private:
             z[ch][1] = b2 * x - a2 * y;
             return y;
         }
+    };
+
+    struct Cut // fourth-order Butterworth
+    {
+        Section s[2];
+        void set(double hz, double fs, bool highPass)
+        {
+            s[0].set(hz, 0.54119610, fs, highPass);
+            s[1].set(hz, 1.30656296, fs, highPass);
+        }
+        void clear()
+        {
+            for (auto& x : s)
+                for (auto& c : x.z)
+                    c[0] = c[1] = 0;
+        }
+        float process(int ch, float x) { return s[1].process(ch, s[0].process(ch, x)); }
     };
 
     struct Tap { float ms, gain; };

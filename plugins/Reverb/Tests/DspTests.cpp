@@ -249,7 +249,7 @@ Params roomLikeSpacePan()
     p.lowRatio = 1.0;
     p.highRatio = 0.25;
     p.highHz = 5500;
-    p.lowCutHz = 100;
+    p.rangeLowHz = 100;
     return p;
 }
 
@@ -476,6 +476,40 @@ void dryAndDuck()
     check(level[1][1] > level[0][1] - 3, fmt("and after it stops: %.1f dB", level[1][1] - level[0][1]));
 }
 
+void rangeIsKept()
+{
+    std::printf("Outside the range there is no reverb, and the dry sound is left alone\n");
+    Params p = wetOnly(Type::hall);
+    p.lowRatio = p.highRatio = 1.0;
+    Params cut = p;
+    cut.rangeLowHz = 400;
+    cut.rangeHighHz = 3000;
+    // A steady tone, so nothing from inside the range leaks into the measurement
+    auto change = [&](double hz) {
+        double db[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            Engine e;
+            e.setParams(k == 0 ? p : cut);
+            e.prepare(48000);
+            Stereo x { Signal(48000 * 6), Signal(48000 * 6) };
+            for (size_t i = 0; i < x.l.size(); ++i)
+                x.l[i] = x.r[i] = (float) (0.2 * std::sin(2 * kPi * hz * (double) i / 48000) * std::min(1.0, (double) i / 48000));
+            db[k] = rmsDb(run(e, x).l, 48000 * 4, 48000 * 6);
+        }
+        return db[1] - db[0];
+    };
+    check(std::abs(change(1000)) < 0.5, fmt("1 kHz, inside: %+.1f dB", change(1000)));
+    check(change(100) < -40, fmt("100 Hz, two octaves below: %.1f dB", change(100)));
+    check(change(12000) < -40, fmt("12 kHz, two octaves above: %.1f dB", change(12000)));
+    cut.mix = 0;
+    Engine e;
+    e.setParams(cut);
+    e.prepare(48000);
+    const Stereo x = noise(4800, 0.1f);
+    check(run(e, x).l == x.l, "the dry sound passes untouched");
+}
+
 // Peak above 6 kHz relative to the sound, while a 220 Hz tone plays and one thing changes
 double clickDb(const std::function<void(Params&)>& change, Type from = Type::hall)
 {
@@ -528,8 +562,8 @@ void noClicks()
         { "diffusion", [](Params& p) { p.diffusion = 0; } },
         { "modulation", [](Params& p) { p.modulation = 1; } },
         { "decay ratios", [](Params& p) { p.lowRatio = 0.2; p.highRatio = 0.1; } },
-        { "low cut on", [](Params& p) { p.lowCutHz = 400; } },
-        { "high cut on", [](Params& p) { p.highCutHz = 1500; } },
+        { "range low", [](Params& p) { p.rangeLowHz = 400; } },
+        { "range high", [](Params& p) { p.rangeHighHz = 1500; } },
         { "ducking", [](Params& p) { p.ducking = 1; } },
         { "width", [](Params& p) { p.width = 0; } },
         { "mix", [](Params& p) { p.mix = 0; } },
@@ -670,8 +704,8 @@ int render(int argc, char** argv)
         else if (k == "lowHz") p.lowHz = v;
         else if (k == "highRatio") p.highRatio = v;
         else if (k == "highHz") p.highHz = v;
-        else if (k == "lowCutHz") p.lowCutHz = v;
-        else if (k == "highCutHz") p.highCutHz = v;
+        else if (k == "rangeLow") p.rangeLowHz = v;
+        else if (k == "rangeHigh") p.rangeHighHz = v;
         else if (k == "ducking") p.ducking = v;
         else if (k == "mix") p.mix = v;
         else if (k == "freezeAt") freezeAt = v;
@@ -735,6 +769,7 @@ int main(int argc, char** argv)
     longest();
     freezeHolds();
     dryAndDuck();
+    rangeIsKept();
     noClicks();
     blocksAndReset();
     std::printf(failures == 0 ? "\nAll checks passed\n" : "\n%d checks FAILED\n", failures);

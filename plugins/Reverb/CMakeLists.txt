@@ -9,8 +9,57 @@ if(MSVC)
     target_compile_options(reverb_dsp PRIVATE /W4 /fp:fast)
 endif()
 
+juce_add_plugin(Reverb
+    COMPANY_NAME                "infraeqnc"
+    PLUGIN_MANUFACTURER_CODE    Nfrq
+    PLUGIN_CODE                 Rvrb
+    FORMATS                     VST3
+    PRODUCT_NAME                "Reverb"
+    IS_SYNTH                    FALSE
+    NEEDS_MIDI_INPUT            FALSE
+    NEEDS_MIDI_OUTPUT           FALSE
+    IS_MIDI_EFFECT              FALSE
+    VST3_CATEGORIES             Fx Reverb
+    COPY_PLUGIN_AFTER_BUILD     FALSE)   # packaged as a zip instead (see vst3_package below)
+
+set(REVERB_SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/ReverbView.cpp)
+target_sources(Reverb PRIVATE ${REVERB_SOURCES})
+target_include_directories(Reverb PRIVATE "${CMAKE_SOURCE_DIR}/shared")
+
+vst3_package(Reverb DEST "${VST3_ZIP_DIR}" SNAPSHOTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Snapshots")
+
+target_compile_definitions(Reverb PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_FLAC=0          # the plugins read no audio files
+    JUCE_USE_OGGVORBIS=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+
+target_link_libraries(Reverb
+    PRIVATE
+        reverb_dsp
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
 # DSP tests. --measure prints the figures behind them, --render writes listening examples
 add_executable(ReverbTests Tests/DspTests.cpp)
 target_link_libraries(ReverbTests PRIVATE reverb_dsp)
 add_test(NAME ReverbTests COMMAND ReverbTests)
-infraeqnc_all_tests(Reverb ReverbTests)
+
+# Offscreen screenshot tool for checking the editor layout (not built by default)
+juce_add_console_app(ReverbShot PRODUCT_NAME "ReverbShot")
+set_target_properties(ReverbShot PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(ReverbShot PRIVATE Tests/Snapshot.cpp ${REVERB_SOURCES})
+target_compile_definitions(ReverbShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_include_directories(ReverbShot PRIVATE "${CMAKE_SOURCE_DIR}/shared")
+target_link_libraries(ReverbShot PRIVATE reverb_dsp juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# What a host sees: latency before prepareToPlay, reset, saved state
+infraeqnc_host_tests(Reverb ${REVERB_SOURCES} LIBS reverb_dsp)
+# Dragging in the picture, presets, the synced pre-delay
+infraeqnc_juce_test(ReverbViewTests Tests/ViewTests.cpp ${REVERB_SOURCES} LIBS reverb_dsp)
+add_test(NAME ReverbViewTests COMMAND ReverbViewTests)
+infraeqnc_all_tests(Reverb ReverbTests ReverbHostTests ReverbViewTests)

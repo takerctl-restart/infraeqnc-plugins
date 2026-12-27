@@ -123,10 +123,10 @@ void Engine::Ring::read(double from, double to, int n, float* out) const
         out[s] = linear(from + inc * (s + 1) + (n - 1 - s));
 }
 
-void Engine::Cut::set(double hz, double fs, bool highPass)
+void Engine::Section::set(double hz, double q, double fs, bool highPass)
 {
     const double w = 2.0 * kPi * std::min(hz, 0.49 * fs) / fs;
-    const double cw = std::cos(w), alpha = std::sin(w) / std::sqrt(2.0), a0 = 1.0 + alpha;
+    const double cw = std::cos(w), alpha = std::sin(w) / (2.0 * q), a0 = 1.0 + alpha;
     const double side = highPass ? 1.0 + cw : 1.0 - cw;
     b0 = b2 = (float) (side / 2.0 / a0);
     b1 = (float) ((highPass ? -side : side) / a0);
@@ -183,9 +183,9 @@ void Engine::reset()
     for (int c = 0; c < 2; ++c)
     {
         pre[c].clear();
-        for (int k = 0; k < 2; ++k)
-            lowCut.z[c][k] = highCut.z[c][k] = 0;
     }
+    lowCut.clear();
+    highCut.clear();
     Lcg rnd { 77u };
     for (int i = 0; i < kLines; ++i)
     {
@@ -438,8 +438,8 @@ void Engine::glide(int n)
     log(cur.highRatio, std::clamp(target.highRatio, 0.05, 2.0));
     log(cur.lowHz, std::clamp(target.lowHz, 20.0, 20000.0));
     log(cur.highHz, std::clamp(target.highHz, 20.0, 20000.0));
-    log(cur.lowCutHz, std::clamp(target.lowCutHz, 5.0, 20000.0));
-    log(cur.highCutHz, std::clamp(target.highCutHz, 20.0, 20000.0));
+    log(cur.rangeLowHz, std::clamp(target.rangeLowHz, 5.0, 20000.0));
+    log(cur.rangeHighHz, std::clamp(target.rangeHighHz, 20.0, 20000.0));
     lin(cur.diffusion, std::clamp(target.diffusion, 0.0, 1.0));
     lin(cur.modulation, std::clamp(target.modulation, 0.0, 1.0));
     lin(cur.width, std::clamp(target.width, 0.0, 1.5));
@@ -479,10 +479,10 @@ void Engine::glide(int n)
         preFade = 0.0f;
     }
 
-    if (cur.lowCutHz != lowCutSet)
-        lowCut.set(lowCutSet = cur.lowCutHz, fs, true);
-    if (cur.highCutHz != highCutSet)
-        highCut.set(highCutSet = cur.highCutHz, fs, false);
+    if (cur.rangeLowHz != lowCutSet)
+        lowCut.set(lowCutSet = cur.rangeLowHz, fs, true);
+    if (cur.rangeHighHz != highCutSet)
+        highCut.set(highCutSet = cur.rangeHighHz, fs, false);
     setLoop();
 }
 
@@ -513,7 +513,7 @@ void Engine::chunk(float* left, float* right, int n)
 
     // Into the reverb
     float in[2][kChunk], wet[2][kChunk];
-    const bool lowOn = cur.lowCutHz > 20.5, highOn = cur.highCutHz < 19500.0;
+    const bool lowOn = cur.rangeLowHz > 20.5, highOn = cur.rangeHighHz < 19500.0;
     const float preStep = (float) (1.0 / (0.05 * fs));
     for (int s = 0; s < n; ++s)
     {

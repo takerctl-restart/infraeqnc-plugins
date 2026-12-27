@@ -32,3 +32,7 @@ cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--vali
 [[test]]
 name = "pluginval-TuneSampler"
 cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/TuneSampler/TuneSampler_artefacts/Release/VST3/TuneSampler.vst3"]
+
+[[test]]
+name = "pluginval-Reverb"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/Reverb/Reverb_artefacts/Release/VST3/Reverb.vst3"]
