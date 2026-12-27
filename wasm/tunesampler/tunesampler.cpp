@@ -171,12 +171,13 @@ EMSCRIPTEN_KEEPALIVE const char* ts_describe()
 
 EMSCRIPTEN_KEEPALIVE void ts_common(int transpose, float velocity, float pan, float width, float outputDb)
 {
-    common = { transpose, velocity, pan, width, outputDb };
+    common = { transpose, velocity, pan, width, outputDb, tuningNow.root };
 }
 EMSCRIPTEN_KEEPALIVE void ts_voices(int voices) { instrument->synth.setNumVoices(voices); }
 EMSCRIPTEN_KEEPALIVE void ts_tuning(const char* json)
 {
     tuningNow = settingsFrom(json);
+    common.root = tuningNow.root;
     player.setTuning(*instrument, tuningNow);
 }
 EMSCRIPTEN_KEEPALIVE void ts_silence() { player.silence(*instrument); }

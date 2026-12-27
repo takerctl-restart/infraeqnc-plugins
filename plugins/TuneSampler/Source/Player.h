@@ -45,6 +45,7 @@ struct Common
 {
     int transpose = 0;
     float velocity = 1.0f, pan = 0.0f, width = 1.0f, outputDb = 0.0f;
+    int root = 0;   // the tuning's root, 0 = C .. 11 = B; it can move while playing (see Player::setTuning)
 };
 
 // Plays one instrument at a time. The caller keeps calls from overlapping.
@@ -55,6 +56,7 @@ public:
     void prepare(Instrument&, double rate, int maxBlock, const Common&);
     void forgetNotes();                    // the instrument was replaced
     void silence(Instrument&);             // stops every sound
+    // The root comes with each block instead (Common::root)
     void setTuning(Instrument&, const tuning::Settings&);
     void setFreewheeling(Instrument&, bool on);   // offline: sfizz waits for the samples it reads from disk
     // Plays the MIDI and fills the stereo buffer
@@ -75,6 +77,9 @@ private:
     // Chord
     bool chordMode = false, chordSeventh = false;
     double a4Shift = 0.0;   // cents
+    // The frequency of key 69 for each root, worked out beforehand; the root in use, -1 to set it again
+    std::array<float, 12> key69 {};
+    int rootNow = -1;
 };
 
 } // namespace sampler

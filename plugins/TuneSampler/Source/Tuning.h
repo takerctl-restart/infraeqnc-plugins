@@ -5,12 +5,13 @@
 #include <vector>
 
 // How the keys are tuned. Four ways:
-//   Scale  each of the 12 pitch classes moved by some cents from equal temperament (historic temperaments)
+//   Scale  each of the 12 keys from the root key up moved by some cents from equal temperament (just, historic)
 //   EDO    the octave split into N equal steps, one step per key, from the root key up
 //   Scala  a scale from a Scala (.scl) file, from the root key up
 //   Chord  equal temperament, except that a new note is tuned justly against the lowest note held when it
 //          starts (5-limit ratios; the minor seventh 7/4 or 9/5). Notes already sounding keep their pitch.
-// The root key (C4..B4) keeps its usual pitch in EDO and Scala; A4 sets the pitch of everything.
+// The root key (C4..B4) keeps its usual pitch; A4 sets the pitch of everything. The root is a host parameter of the
+// plugin, so a song can move it; Chord has no use for it.
 namespace tuning {
 
 enum Mode { scale = 0, edo = 1, scala = 2, chord = 3 };
@@ -18,7 +19,7 @@ enum Mode { scale = 0, edo = 1, scala = 2, chord = 3 };
 struct Settings
 {
     Mode mode = scale;
-    std::array<double, 12> cents {};   // Scale: per pitch class, from C
+    std::array<double, 12> cents {};   // Scale: per key from the root up
     int steps = 19;                    // EDO
     juce::String scl;                  // Scala: the file's text
     int root = 0;                      // 0 = C .. 11 = B; the root key is 60 + root

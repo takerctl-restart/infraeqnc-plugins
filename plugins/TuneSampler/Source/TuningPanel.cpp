@@ -58,7 +58,7 @@ void CentsBars::paint(juce::Graphics& g)
                    juce::Rectangle<float>(col.getX(), 0.0f, w, 16.0f), juce::Justification::centred);
         g.setColour(dim);
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
-        g.drawText(tuning::noteName(i), juce::Rectangle<float>(col.getX(), p.getBottom() + 2.0f, w, 16.0f), juce::Justification::centred);
+        g.drawText(tuning::noteName(root + i), juce::Rectangle<float>(col.getX(), p.getBottom() + 2.0f, w, 16.0f), juce::Justification::centred);
     }
 }
 
@@ -95,15 +95,11 @@ TuningPanel::TuningPanel(SamplerProcessor& p) : proc(p)
     for (int i = 0; i < 12; ++i)
         rootBox.addItem(tuning::noteName(i), i + 1);
     rootBox.setTooltip(U(u8"音階の始まりの音です。この音は普段の高さのままです"));
+    // A performance setting: the preset stays chosen. The song can move it too.
+    rootAttachment = std::make_unique<juce::ParameterAttachment>(*proc.state.getParameter(ParamId::root), [this](float r) { showRoot(juce::roundToInt(r)); });
     rootBox.onChange = [this] {
-        const int r = rootBox.getSelectedId() - 1;
-        if (r >= 0 && r != proc.getTuning().root)
-        {
-            auto s = proc.getTuning();
-            s.root = r; // a performance setting: the preset stays chosen
-            proc.setTuning(s);
-            refresh();
-        }
+        if (const int r = rootBox.getSelectedId() - 1; r >= 0)
+            rootAttachment->setValueAsCompleteGesture((float) r);
     };
     a4Slider.setRange(415.0, 466.0, 0.1);
     a4Slider.setTextValueSuffix(" Hz");
@@ -154,6 +150,14 @@ TuningPanel::TuningPanel(SamplerProcessor& p) : proc(p)
                                 (juce::Component*) &sclButton, (juce::Component*) &seventhButton })
         addChildComponent(c);
     refresh();
+}
+
+void TuningPanel::showRoot(int root)
+{
+    shown.root = root;
+    rootBox.setSelectedId(root + 1, juce::dontSendNotification);
+    bars.setRoot(root);
+    repaint();
 }
 
 void TuningPanel::change(std::function<void(tuning::Settings&)> edit)
@@ -210,7 +214,7 @@ void TuningPanel::resized()
 
 void TuningPanel::refresh()
 {
-    const auto& t = proc.getTuning();
+    const auto t = proc.getTuning();
     shown = t;
     rows.clear();
     rows.push_back({ "Factory", true });
@@ -239,7 +243,7 @@ void TuningPanel::refresh()
 
     for (int i = 0; i < 4; ++i)
         modeButtons[i].setToggleState(i == (int) t.mode, juce::dontSendNotification);
-    rootBox.setSelectedId(t.root + 1, juce::dontSendNotification);
+    showRoot(t.root);
     a4Slider.setValue(t.a4, juce::dontSendNotification);
     stepsSlider.setValue(t.steps, juce::dontSendNotification);
     seventhButton.setToggleState(t.harmonicSeventh, juce::dontSendNotification);
@@ -249,8 +253,7 @@ void TuningPanel::refresh()
     stepsLabel.setVisible(t.mode == tuning::edo);
     sclButton.setVisible(t.mode == tuning::scala);
     seventhButton.setVisible(t.mode == tuning::chord);
-    // Root matters where a scale starts from it
-    rootBox.setEnabled(t.mode == tuning::edo || t.mode == tuning::scala);
+    rootBox.setEnabled(t.mode != tuning::chord); // there the lowest note held takes its place
     list.repaint();
     repaint();
 }
@@ -292,7 +295,7 @@ void TuningPanel::paint(juce::Graphics& g)
     const auto line = r.reduced(16.0f, 0.0f);
     auto x = [&](double cents) { return line.getX() + (float) (cents / 1200.0) * line.getWidth(); };
     g.setFont(juce::FontOptions(11.0f));
-    const int root = shown.mode == tuning::scale || shown.mode == tuning::chord ? 0 : shown.root;
+    const int root = shown.mode == tuning::chord ? 0 : shown.root;
     for (int i = 0; i <= 12; ++i)
     {
         g.setColour(grid.brighter(0.3f));

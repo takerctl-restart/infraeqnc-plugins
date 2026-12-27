@@ -345,6 +345,74 @@ int main()
                   && std::abs(parsed.stepCents(-1) - (-498.0)) < 1e-6 && std::abs(parsed.stepCents(-2) - (-1100.0)) < 1e-6,
               "Tuning state and .scl: 19-EDO opens again; a written .scl reads back");
 
+        {
+            // Just from any root: the root at its usual pitch, the others in simple ratios above it
+            const auto just = tuning::factory()[1];
+            auto from = [&](int root, int key) { auto t = just; t.root = root; return tuned(t, key); };
+            const double d4 = 440.0 * std::pow(2.0, -7.0 / 12.0), a4 = 440.0;
+            const double root = from(2, 62), third = from(2, 66), fifth = from(2, 69), fromA = from(9, 73), fromC = from(0, 64);
+            check(std::abs(root - d4) < 0.5 && std::abs(third - d4 * 1.25) < 0.5 && std::abs(fifth - d4 * 1.5) < 0.5
+                      && std::abs(fromA - a4 * 1.25) < 0.5 && std::abs(fromC - 440.0 * std::pow(2.0, -9.0 / 12.0) * 1.25) < 0.5,
+                  juce::String::formatted("Just from D: D %.2f, F# %.2f (5/4 = %.2f), A %.2f (3/2 = %.2f); from A: C# %.2f (%.2f)",
+                                          root, third, d4 * 1.25, fifth, d4 * 1.5, fromA, a4 * 1.25));
+            bool same = true;
+            for (int r = 0; r < 12; ++r)
+                for (int k = 0; k < 128; ++k)
+                {
+                    auto t = just;
+                    t.root = r;
+                    const int step = (k + 12 - r) % 12;
+                    same = same && std::abs(t.keyCents(k) - 100.0 * k - just.cents[(size_t) step]) < 1e-9;
+                }
+            check(same, "every root gives the same steps, all over the keyboard");
+
+            // The host moves the root while a note is held: that note stays, the next one follows
+            auto moved = make();
+            moved->setTuning(just);
+            juce::AudioBuffer<float> b(2, 512);
+            auto one = [&](std::vector<juce::MidiMessage> events) {
+                juce::MidiBuffer midi;
+                for (auto& m : events)
+                    midi.addEvent(m, 0);
+                moved->processBlock(b, midi);
+            };
+            auto* host = moved->state.getParameter(ParamId::root);
+            one({ juce::MidiMessage::noteOn(1, 64, (juce::uint8) 100) });
+            host->setValueNotifyingHost(host->convertTo0to1(2.0f));
+            const double held = frequency(play(*moved, {}), 0);
+            one({ juce::MidiMessage::noteOff(1, 64) });
+            play(*moved, {}, 4);
+            const double next = frequency(play(*moved, { juce::MidiMessage::noteOn(1, 66, (juce::uint8) 100) }), 0);
+            check(std::abs(held - 440.0 * std::pow(2.0, -9.0 / 12.0) * 1.25) < 0.5 && std::abs(next - d4 * 1.25) < 0.5 && moved->getTuning().root == 2,
+                  juce::String::formatted("Root moved from C to D by the host: the held E stays at %.2f Hz, the next F# at %.2f", held, next));
+
+            // Songs of 0.1.0, where the root was no parameter: Just stays from C, EDO keeps its root
+            auto old = [&](tuning::Settings t, int root) {
+                auto p = make();
+                p->setTuning(t);
+                juce::MemoryBlock data;
+                p->getStateInformation(data);
+                auto xml = juce::AudioProcessor::getXmlFromBinary(data.getData(), (int) data.getSize());
+                for (auto* e : xml->getChildIterator())
+                    if (e->getStringAttribute("id") == ParamId::root)
+                    {
+                        xml->removeChildElement(e, true);
+                        break;
+                    }
+                auto* tree = xml->getChildByName("Tuning");
+                tree->setAttribute("root", root);
+                if (t.mode == tuning::scale)
+                    tree->setAttribute("name", "Just (C)");
+                juce::AudioProcessor::copyXmlToBinary(*xml, data);
+                SamplerProcessor q;
+                q.setStateInformation(data.getData(), (int) data.getSize());
+                return q.getTuning();
+            };
+            const auto oldJust = old(just, 7), oldEdo = old(s19, 7);
+            check(oldJust.root == 0 && oldJust.name == "Just" && oldJust.cents == just.cents && oldEdo.root == 7,
+                  "songs of 0.1.0 sound as before: Just from C, 19-EDO from the root it had");
+        }
+
         // Chord: C4 alone (equal), E4 over it (5/4), C5 over it (2/1, the reference moves); C4 and C5 let go:
         // E4 keeps sounding at 5/4 of C4
         tuning::Settings chord;

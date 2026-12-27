@@ -122,6 +122,8 @@ Settings Settings::fromTree(const juce::ValueTree& t)
     s.a4 = juce::jlimit(400.0, 480.0, (double) t.getProperty(kA4, 440.0));
     s.harmonicSeventh = t.getProperty(kSeventh, false);
     s.name = t.getProperty(kName, "Equal").toString();
+    if (s.name == "Just (C)")
+        s.name = "Just"; // its name while it could start only from C (0.1.0)
     return s;
 }
 
@@ -139,7 +141,7 @@ static Scl scaleOf(const Settings& s)
     {
         case scale:
             for (int i = 1; i <= 12; ++i)
-                out.degrees.push_back(100.0 * i + s.cents[(size_t) ((s.root + i) % 12)] - s.cents[(size_t) s.root]);
+                out.degrees.push_back(100.0 * i + s.cents[(size_t) (i % 12)] - s.cents[0]);
             break;
         case edo:
             for (int i = 1; i <= s.steps; ++i)
@@ -166,7 +168,7 @@ double Settings::keyCents(int key) const
     const double shift = a4Shift(a4);
     switch (mode)
     {
-        case scale: return 100.0 * key + cents[(size_t) (key % 12)] + shift;
+        case scale: return 100.0 * key + cents[(size_t) ((key + 12 - root) % 12)] + shift;
         case edo:
         case scala: return 100.0 * rootKey() + scaleOf(*this).stepCents(key - rootKey()) + shift;
         case chord: break;
@@ -195,7 +197,7 @@ std::vector<double> octaveMarks(const Settings& s)
             marks.push_back(justInterval(i, s.harmonicSeventh));
         return marks;
     }
-    const int k0 = 60 + (s.mode == scale ? 0 : s.root);
+    const int k0 = s.rootKey();
     for (int i = 0; i <= 96; ++i)
     {
         const double c = s.keyCents(k0 + i) - s.keyCents(k0);
@@ -216,7 +218,7 @@ std::vector<Settings> factory()
         out.push_back(s);
     };
     temperament("Equal", {});
-    temperament("Just (C)", { 0, 11.73, 3.91, 15.64, -13.69, -1.96, -9.78, 1.96, 13.69, -15.64, 17.60, -11.73 });
+    temperament("Just", { 0, 11.73, 3.91, 15.64, -13.69, -1.96, -9.78, 1.96, 13.69, -15.64, 17.60, -11.73 });
     temperament("Pythagorean", { 0, 13.69, 3.91, -5.87, 7.82, -1.96, 11.73, 1.96, 15.64, 5.87, -3.91, 9.78 });
     temperament("Meantone 1/4", { 0, -23.95, -6.84, 10.26, -13.69, 3.42, -20.53, -3.42, -27.37, -10.26, 6.84, -17.11 });
     temperament("Werckmeister III", { 0, -9.78, -7.82, -5.87, -9.78, -1.96, -11.73, -3.91, -7.82, -11.73, -3.91, -7.82 });

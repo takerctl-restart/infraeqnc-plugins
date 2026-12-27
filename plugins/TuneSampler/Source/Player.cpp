@@ -117,8 +117,14 @@ void Player::prepare(Instrument& in, double rate, int block, const Common& commo
 void Player::setTuning(Instrument& in, const tuning::Settings& t)
 {
     in.synth.loadScalaString(t.sclText().toStdString());
-    in.synth.setScalaRootKey(t.rootKey());
-    in.synth.setTuningFrequency((float) t.key69Frequency());
+    // The steps are the same from every root, so moving it later needs no new scale, only another key to start from
+    auto from = t;
+    for (int r = 0; r < 12; ++r)
+    {
+        from.root = r;
+        key69[(size_t) r] = (float) from.key69Frequency();
+    }
+    rootNow = -1;
     a4Shift = 1200.0 * std::log2(t.a4 / 440.0);
     chordSeventh = t.harmonicSeventh;
     chordMode = t.mode == tuning::chord;
@@ -157,6 +163,14 @@ void Player::render(Instrument& in, juce::AudioBuffer<float>& buffer, const juce
             synth.hdcc(0, model->targets[t].cc, v);
             sent[t] = v;
         }
+
+    // The tuning's root, for the notes that start from now on; sfizz fixes a note's pitch when it starts
+    if (const int root = juce::jlimit(0, 11, common.root); root != rootNow)
+    {
+        rootNow = root;
+        synth.setScalaRootKey(60 + root);
+        synth.setTuningFrequency(key69[(size_t) root]);
+    }
 
     const int transpose = common.transpose;
     const float sense = common.velocity;

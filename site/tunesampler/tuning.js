@@ -87,7 +87,7 @@ export class TuningPanel {
     this.rows.forEach((r, i) => r.setAttribute('aria-selected', String(this.factory[i].name === s.name)));
     this.modes.show(s.mode);
     this.root.selectedIndex = s.root;
-    this.root.disabled = s.mode !== EDO && s.mode !== SCALA;   // it matters where a scale starts from it
+    this.root.disabled = s.mode === CHORD;   // there the lowest note held takes its place
     this.a4.show(s.a4);
     this.steps.show(s.steps);
     this.seventh.setAttribute('aria-pressed', String(s.seventh));
@@ -101,7 +101,7 @@ export class TuningPanel {
     this.words.textContent = s.mode === EDO ? `1 step = ${(1200 / s.steps).toFixed(2)} cents`
       : s.mode === SCALA ? (info.sclOk ? `${info.description}\n${info.degrees} 音 · 周期 ${info.period.toFixed(2)} cents` : '.scl ファイルを開くと、その音階で鳴ります')
       : s.mode === CHORD ? '新しく弾いた音を、押さえている一番低い音に対して純正の響きに合わせます。\n鳴っている音の高さは変わりません' : '';
-    const first = s.mode === EDO || s.mode === SCALA ? s.root : 0, x = (c) => 16 + (c / 1200) * (this.barsW - 32);
+    const first = s.mode === CHORD ? 0 : s.root, x = (c) => 16 + (c / 1200) * (this.barsW - 32);
     this.ruler.replaceChildren();
     for (let i = 0; i <= 12; i++) {
       place(make('ts-tick', this.ruler), x(100 * i) - 0.5, 8, 1, 20);
@@ -148,7 +148,7 @@ export class TuningPanel {
       const bh = Math.max(1, Math.abs(clamp(v, -RANGE, RANGE)) / RANGE * ph / 2);
       box('lamp-on', (i + 0.25) * cw, v >= 0 ? mid - bh : mid, cw / 2, bh);
       word(v === 0 ? 'dim' : 'text', '11px', `${v > 0 ? '+' : ''}${v.toFixed(Math.abs(v - Math.round(v)) < 0.05 ? 0 : 1)}`, (i + 0.5) * cw, 8);
-      word('dim', '700 12px', NOTES[i], (i + 0.5) * cw, h - 8);
+      word('dim', '700 12px', NOTES[(this.now.root + i) % 12], (i + 0.5) * cw, h - 8);
     });
   }
 }

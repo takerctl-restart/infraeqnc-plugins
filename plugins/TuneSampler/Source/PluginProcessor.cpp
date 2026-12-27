@@ -26,6 +26,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout SamplerProcessor::createLayo
         ParameterID { ParamId::output, 1 }, "Output", NormalisableRange<float>(-48.0f, 12.0f, 0.1f), 0.0f,
         AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction(
             [](float v, int) { return String(v, 1) + " dB"; })));
+    StringArray notes;
+    for (int i = 0; i < 12; ++i)
+        notes.add(tuning::noteName(i));
+    layout.add(std::make_unique<AudioParameterChoice>(ParameterID { ParamId::root, 1 }, "Tuning Root", notes, 0));
     for (int i = 0; i < instui::numSlots; ++i)
         layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::slot(i), 1 }, "Instrument " + String(i + 1),
                                                          NormalisableRange<float>(0.0f, 1.0f), 0.0f));
@@ -57,7 +61,8 @@ SamplerProcessor::~SamplerProcessor()
 
 sampler::Common SamplerProcessor::common() const
 {
-    return { (int) value(ParamId::transpose), value(ParamId::velocity), value(ParamId::pan), value(ParamId::width), value(ParamId::output) };
+    return { (int) value(ParamId::transpose), value(ParamId::velocity), value(ParamId::pan), value(ParamId::width), value(ParamId::output),
+             juce::roundToInt(value(ParamId::root)) };
 }
 
 void SamplerProcessor::parameterChanged(const juce::String& id, float)
@@ -212,8 +217,21 @@ void SamplerProcessor::reset()
     player.silence(*live);
 }
 
+tuning::Settings SamplerProcessor::getTuning() const
+{
+    auto t = tuningSettings;
+    t.root = juce::roundToInt(value(ParamId::root));
+    return t;
+}
+
 void SamplerProcessor::setTuning(const tuning::Settings& t)
 {
+    if (auto* p = state.getParameter(ParamId::root); t.root != juce::roundToInt(value(ParamId::root)))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost(p->convertTo0to1((float) t.root));
+        p->endChangeGesture();
+    }
     {
         std::lock_guard<std::mutex> lock(synthLock);
         tuningSettings = t;
@@ -413,14 +431,28 @@ void SamplerProcessor::getStateInformation(juce::MemoryBlock& destData)
 
 void SamplerProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
-    ix::restoreState(state, data, sizeInBytes);
+    ix::restoreState(state, data, sizeInBytes, [](juce::XmlElement& xml) {
+        // Before 0.2.0 the root was no parameter, and Scale had none: it always started from C, whatever root was
+        // still set from another way of tuning
+        for (auto* e : xml.getChildIterator())
+            if (e->getStringAttribute("id") == ParamId::root)
+                return;
+        int root = 0;
+        if (const auto* t = xml.getChildByName("Tuning"); t != nullptr && t->getIntAttribute("mode") != (int) tuning::scale)
+            root = t->getIntAttribute("root");
+        auto* e = xml.createNewChildElement("PARAM");
+        e->setAttribute("id", ParamId::root);
+        e->setAttribute("value", juce::jlimit(0, 11, root));
+    });
     juce::String saved;
     if (auto controls = state.state.getChildWithName(kControls); controls.isValid())
     {
         saved = controls[kValues].toString();
         state.state.removeChild(controls, nullptr);
     }
-    setTuning(tuning::Settings::fromTree(state.state.getChildWithName("Tuning")));
+    auto tuned = tuning::Settings::fromTree(state.state.getChildWithName("Tuning"));
+    tuned.root = juce::roundToInt(value(ParamId::root));
+    setTuning(tuned);
     const auto file = instrumentFile();
     if (file != juce::File())
         request(file, state.state.getProperty(kBankProperty, -1), state.state.getProperty(kProgramProperty, -1), saved);

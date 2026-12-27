@@ -3,12 +3,13 @@
 #include "PluginProcessor.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Scale mode: the 12 pitch classes as bars from the equal-tempered line, dragged up or down (cents)
+// Scale mode: the 12 keys from the root up as bars from the equal-tempered line, dragged up or down (cents)
 class CentsBars : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    std::function<void(int pitchClass, double cents)> onChange;
+    std::function<void(int step, double cents)> onChange;
     void setCents(const std::array<double, 12>& c) { if (c != cents) { cents = c; repaint(); } }
+    void setRoot(int r) { if (r != root) { root = r; repaint(); } }
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent& e) override { drag(e); }
     void mouseDrag(const juce::MouseEvent& e) override { drag(e); }
@@ -20,7 +21,7 @@ private:
     int column(float x) const;
     void drag(const juce::MouseEvent&);
     std::array<double, 12> cents {};
-    int dragging = -1;
+    int dragging = -1, root = 0;
 };
 
 // The Tuning tab. At the left: the presets (factory, then the .scl files saved by the person) with Save,
@@ -40,6 +41,7 @@ private:
     int getNumRows() override { return (int) rows.size(); }
     void paintListBoxItem(int row, juce::Graphics&, int width, int height, bool selected) override;
     void listBoxItemClicked(int row, const juce::MouseEvent&) override;
+    void showRoot(int root);
     void change(std::function<void(tuning::Settings&)> edit);   // edits the tuning; it is no longer a preset
     void save();
     void remove();
@@ -53,6 +55,7 @@ private:
     juce::TextButton modeButtons[4] { juce::TextButton("Scale"), juce::TextButton("EDO"), juce::TextButton("Scala"),
                                       juce::TextButton("Chord") };
     juce::ComboBox rootBox;
+    std::unique_ptr<juce::ParameterAttachment> rootAttachment;
     juce::Slider a4Slider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         stepsSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Label rootLabel { {}, "Root" }, a4Label { {}, "A4" }, stepsLabel { {}, "Steps" };

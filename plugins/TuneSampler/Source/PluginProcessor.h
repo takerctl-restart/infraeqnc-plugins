@@ -18,6 +18,7 @@ inline constexpr const char* velocity = "velocity";   // 0..1: how much the play
 inline constexpr const char* pan = "pan";             // -1 left .. 1 right
 inline constexpr const char* width = "width";         // 0..1: 0 = both sides the same
 inline constexpr const char* output = "output";       // dB
+inline constexpr const char* root = "root";           // the tuning's root key, 0 = C .. 11 = B
 // "inst1".."inst16": the instrument's own controls, in the order of its screen (0..1)
 inline juce::String slot(int index) { return "inst" + juce::String(index + 1); }
 } // namespace ParamId
@@ -79,7 +80,8 @@ public:
     // What each key does in the loaded instrument (message thread)
     const keymap::Keys& keyMap() const { return shown->keys; }
     // How the keys are tuned (message thread); kept in the saved state
-    const tuning::Settings& getTuning() const { return tuningSettings; }
+    // The root in it is the host parameter's
+    tuning::Settings getTuning() const;
     void setTuning(const tuning::Settings&);
     // A program change received from MIDI is loaded on the message thread; this does it now if one waits
     void applyPendingProgram();
