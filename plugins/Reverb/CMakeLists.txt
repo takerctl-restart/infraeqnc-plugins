@@ -3,6 +3,8 @@ project(Reverb VERSION 0.1.0 LANGUAGES C CXX)
 # DSP core, free of JUCE: the plugin, the demo page and the tests build the same code
 add_library(reverb_dsp STATIC Source/dsp/ReverbEngine.cpp)
 target_include_directories(reverb_dsp PUBLIC Source/dsp)
+# Room hears its first reflections the way SpacePan does: the same image sources and head model
+target_link_libraries(reverb_dsp PUBLIC space_dsp)
 if(MSVC)
     target_compile_options(reverb_dsp PRIVATE /W4 /fp:fast)
 endif()

@@ -16,6 +16,11 @@ constexpr double kSizeGlide = 0.25;  // s, slower: moving the walls bends the pi
 constexpr float kSmearGain = 0.5f;
 constexpr double kSmearMs[2][2] = { { 1.13, 2.71 }, { 1.29, 2.93 } };
 
+// Room: the room SpacePan opens with, a stereo pair of sources in front of the listener
+constexpr double kRoomMetres = 10.0, kRoomAbsorption = 0.35, kRoomHead = 0.6;
+constexpr double kRoomSourceDeg = 22.5, kRoomSourceMetres = 1.5;
+constexpr double kPresenceHz = 2500.0, kPresenceDb = -3.0; // where a small room's sound piles up
+
 // What makes the four types different. The knobs do the rest.
 struct TypeShape
 {
@@ -23,12 +28,12 @@ struct TypeShape
     double stepMs[Engine::kSteps]; // length of the diffuser's steps
     float direct;                  // diffuser heard before the first trip round the lines
     float earlyShare;              // part of the energy that is early reflections
-    double room[3];                // m: width, depth, height, for the early reflections
+    double room[3];                // m: width, depth, height, for Hall's early reflections
     double modRate;                // Hz
 };
 
 constexpr TypeShape kShapes[kNumTypes] = {
-    { 18.0, 3.0, { 4.0, 8.0, 15.0 }, 0.7f, 0.40f, { 6.1, 7.9, 3.2 }, 0.60 },
+    { 18.0, 3.0, { 4.0, 8.0, 15.0 }, 0.3f, 0.42f, { 1, 1, 1 }, 0.60 },
     { 36.0, 2.7, { 11.0, 21.0, 38.0 }, 0.5f, 0.18f, { 21.0, 33.0, 14.0 }, 0.35 },
     { 14.0, 4.4, { 2.3, 4.9, 11.7 }, 0.7f, 0.0f, { 1, 1, 1 }, 0.70 },
     { 92.0, 2.8, { 37.0, 71.0, 140.0 }, 0.5f, 0.0f, { 1, 1, 1 }, 0.22 },
@@ -164,6 +169,7 @@ void Engine::prepare(double sampleRate)
     {
         pre[c].prepare((int) (kMaxPre * fs) + 4);
         early[c].prepare((int) (0.4 * fs) + 4);
+        presence[c].setPeak(kPresenceHz, 1.0, kPresenceDb, fs);
         for (int k = 0; k < 2; ++k)
             earlySmear[c][k].prepare((int) (kSmearMs[c][k] * 0.001 * fs) + 4);
     }
@@ -208,6 +214,10 @@ void Engine::clearNetwork()
         for (auto& r : earlySmear[c])
             r.clear();
         earlyLp[c] = 0;
+        presence[c].reset();
+        for (auto& reflection : headTaps[(size_t) c])
+            for (auto& t : reflection)
+                t.x1 = t.y1 = t.lp = 0;
     }
     lx.fill(0); ly.fill(0); hx.fill(0); hy.fill(0);
 }
@@ -308,6 +318,90 @@ void Engine::setLoop()
         const TypeShape& s = shapeOf(type);
         const double trips = meanG2 / std::max(1e-6, 1.0 - meanG2) + s.direct * s.direct;
         lateGain = (float) std::sqrt((1.0 - s.earlyShare) / (2.0 * trips));
+    }
+}
+
+// Room's reflections for the size as it is now
+void Engine::placeHeadTaps(bool jump)
+{
+    if (type != Type::room)
+    {
+        lateFrom = lateDelay = 0;
+        headScale = -1.0;
+        return;
+    }
+    const bool still = scale == headScale && ! jump;
+    headScale = scale;
+    lateFrom = lateDelay;
+    for (auto& input : headTaps)
+        for (auto& reflection : input)
+            for (auto& t : reflection)
+            {
+                t.delayFrom = t.delay;
+                t.gainFrom = t.gain;
+            }
+    if (still)
+        return;
+    const auto room = space::Room::fromSize(kRoomMetres * scale);
+    const double base = std::ceil(0.001 * fs); // the nearer ear hears a sound before the middle of the head does
+    double after = 0;
+    for (int in = 0; in < 2; ++in)
+    {
+        std::array<space::TapTarget, space::kNumTaps> found;
+        after += 0.5 * space::computeTaps(room, in == 0 ? -kRoomSourceDeg : kRoomSourceDeg, kRoomSourceMetres, kRoomHead,
+                                          kRoomAbsorption, fs, base, 1.0, found);
+        double sum = 0;
+        for (size_t i = 1; i < found.size(); ++i)
+            sum += 0.5 * (found[i].gain[0] * found[i].gain[0] + found[i].gain[1] * found[i].gain[1]);
+        const double norm = std::sqrt(shapeOf(type).earlyShare / (2.0 * sum));
+        for (size_t i = 0; i < kHeadTaps; ++i)
+            for (size_t e = 0; e < 2; ++e)
+            {
+                HeadTap& t = headTaps[(size_t) in][i][e];
+                t.delay = found[i + 1].delay[e];
+                t.gain = (float) (norm * found[i + 1].gain[e]);
+                t.lpA = space::onePoleCoeff(found[i + 1].lowpassHz, fs);
+                t.shelf = space::ShelfCoeffs::make(found[i + 1].alpha[e], fs);
+                if (jump)
+                {
+                    t.delayFrom = t.delay;
+                    t.gainFrom = t.gain;
+                }
+            }
+    }
+    // The tail follows the reflections instead of covering them
+    lateDelay = std::round(after * fs);
+    if (jump)
+        lateFrom = lateDelay;
+}
+
+void Engine::addHeadTaps(int input, int ear, float* out, int n)
+{
+    float x[kChunk], scratch[kSpan];
+    for (auto& reflection : headTaps[(size_t) input])
+    {
+        HeadTap& t = reflection[(size_t) ear];
+        const Ring& ring = early[input];
+        if (t.delay != t.delayFrom)
+            ring.read(t.delayFrom, t.delay, n, x);
+        else
+        {
+            const int whole = (int) t.delay;
+            const float f = (float) (t.delay - whole), a = f - 1.0f, b = f - 2.0f, c = f + 1.0f;
+            const float k3 = -f * a * b / 6.0f, k2 = c * a * b * 0.5f, k1 = -c * f * b * 0.5f, k0 = c * f * a / 6.0f;
+            const float* y = ring.span(whole + 2, n + 3, n, scratch);
+            for (int s = 0; s < n; ++s)
+                x[s] = k3 * y[s + 3] + k2 * y[s + 2] + k1 * y[s + 1] + k0 * y[s];
+        }
+        const float dg = (t.gain - t.gainFrom) / (float) n;
+        for (int s = 0; s < n; ++s)
+        {
+            const float y = t.shelf.b0 * x[s] + t.shelf.b1 * t.x1 - t.shelf.a1 * t.y1;
+            t.x1 = x[s];
+            t.y1 = y;
+            t.lp = y + t.lpA * (t.lp - y);
+            out[s] += t.lp * (t.gainFrom + (float) (s + 1) * dg);
+        }
     }
 }
 
@@ -412,6 +506,7 @@ void Engine::chunk(float* left, float* right, int n)
     const Type typeBefore = type;
     glide(n);
     const bool moved = first || type != typeBefore; // delays jumped while nothing was heard
+    placeHeadTaps(moved);
     snap = false;
     const TypeShape& shape = shapeOf(type);
     const float step = 1.0f / (float) n;
@@ -461,6 +556,12 @@ void Engine::chunk(float* left, float* right, int n)
         if (shape.earlyShare == 0.0f)
             continue;
         for (int c = 0; c < 2; ++c)
+        {
+            if (type == Type::room)
+            {
+                addHeadTaps(c, e, out, n);
+                continue;
+            }
             for (const Tap& t : taps[(size_t) c][(size_t) e])
             {
                 const double base = t.ms * 0.001 * fs, delay = base * scale;
@@ -477,6 +578,7 @@ void Engine::chunk(float* left, float* right, int n)
                 for (int s = 0; s < n; ++s)
                     out[s] += g0 * x[s + 1] + g1 * x[s];
             }
+        }
         const float lp = (float) std::exp(-2.0 * kPi * std::min(9000.0, 0.4 * fs) / fs);
         for (int k = 0; k < 2; ++k)
         {
@@ -489,9 +591,21 @@ void Engine::chunk(float* left, float* right, int n)
                 r.write(into);
             }
         }
-        for (int s = 0; s < n; ++s)
-            out[s] = earlyLp[e] = out[s] + lp * (earlyLp[e] - out[s]);
+        if (type != Type::room) // Room's walls have dulled each reflection already
+            for (int s = 0; s < n; ++s)
+                out[s] = earlyLp[e] = out[s] + lp * (earlyLp[e] - out[s]);
     }
+    if (type == Type::room)
+        for (int c = 0; c < 2; ++c)
+        {
+            if (lateFrom != lateDelay)
+                early[c].read(lateFrom, lateDelay, n, in[c]);
+            else
+            {
+                const float* x = early[c].span((int) lateDelay, n, n, scratch);
+                std::copy(x, x + n, in[c]);
+            }
+        }
 
     // Diffuser: at each step every channel waits its own time, then a butterfly mixes them. Diffusion turns the
     // butterflies from "leave as is" (0) to an even mix (1); any angle keeps the energy.
@@ -666,6 +780,10 @@ void Engine::chunk(float* left, float* right, int n)
         std::copy(w[i], w[i] + before, line + at);
         std::copy(w[i] + before, w[i] + n, line);
     }
+    if (type == Type::room)
+        for (int c = 0; c < 2; ++c)
+            for (int s = 0; s < n; ++s)
+                wet[c][s] = presence[c].process(wet[c][s]);
     linePos = (linePos + n) & lineMask;
     lineValid = std::min(lineValid + n, lineMask + 1);
 

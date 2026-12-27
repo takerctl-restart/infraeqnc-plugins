@@ -2,11 +2,14 @@
 
 // Stereo reverb. The input passes a low and a high cut and the pre-delay, then feeds two paths:
 //   early  the first reflections of a box-shaped room (image sources, first and second order), each input
-//          channel from its own side, so the stereo picture survives into the reverb
+//          channel from its own side, so the stereo picture survives into the reverb. Hall hears them with
+//          two microphones, Room with a head (SpacePan's), each reflection from its own direction
 //   late   a 16-channel diffuser (three steps of delays and butterflies) into a 32-line feedback delay network
 // Every mixing step is orthogonal, so the only losses are the ones the decay times ask for.
 // No latency. Free of JUCE: the plugin, the demo page and a host can all build it.
 
+#include "HeadModel.h"
+#include "SpatialEngine.h"
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -91,9 +94,21 @@ private:
     struct Tap { float ms, gain; };
     static constexpr int kTaps = 14;
 
+    // One reflection on its way to one ear, for Room
+    struct HeadTap
+    {
+        double delayFrom = 0, delay = 0;
+        float gainFrom = 0, gain = 0, lpA = 0;
+        space::ShelfCoeffs shelf;
+        float x1 = 0, y1 = 0, lp = 0;
+    };
+    static constexpr int kHeadTaps = space::kNumTaps - 1; // without the direct sound
+
     void chunk(float* left, float* right, int n);
     void glide(int n);
     void setLoop();
+    void placeHeadTaps(bool jump);
+    void addHeadTaps(int input, int ear, float* out, int n);
     void setType(Type t);
     void clearNetwork();
     void placeDiffuser(double k);
@@ -115,6 +130,9 @@ private:
 
     Ring early[2];
     std::array<std::array<std::array<Tap, kTaps>, 2>, 2> taps {}; // [input][ear]
+    std::array<std::array<std::array<HeadTap, 2>, kHeadTaps>, 2> headTaps {}; // [input][reflection][ear]
+    double headScale = -1.0, lateFrom = 0, lateDelay = 0; // samples the late path waits behind the early one
+    space::Biquad presence[2];
     Ring earlySmear[2][2];
     float earlyLp[2] {};
 

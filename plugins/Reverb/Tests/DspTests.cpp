@@ -4,6 +4,7 @@
 //   ReverbTests --render <out.wav> <in.wav> [name=value ...]   a listening example
 
 #include "ReverbEngine.h"
+#include "SpatialEngine.h"
 
 #include <algorithm>
 #include <chrono>
@@ -226,8 +227,70 @@ double correlation(const Stereo& x, size_t from)
     return lr / std::sqrt(ll * rr + 1e-30);
 }
 
+// Highest correlation of the two sides within 1 ms either way: 1 is a point, 0 is all around
+double earsAlike(const Stereo& x, size_t from, size_t to)
+{
+    double best = 0;
+    const double norm = std::sqrt(energy(x.l, from, to) * energy(x.r, from, to)) + 1e-30;
+    for (int lag = -48; lag <= 48; ++lag)
+    {
+        double c = 0;
+        for (size_t i = from + 48; i + 48 < to; ++i)
+            c += (double) x.l[i] * x.r[(size_t) ((long long) i + lag)];
+        best = std::max(best, std::abs(c) / norm);
+    }
+    return best;
+}
+
+Params roomLikeSpacePan()
+{
+    Params p = wetOnly(Type::room);
+    p.decay = 0.5;
+    p.lowRatio = 1.0;
+    p.highRatio = 0.25;
+    p.highHz = 5500;
+    p.lowCutHz = 100;
+    return p;
+}
+
+Stereo throughSpacePan(const Stereo& x, double fs, double mix)
+{
+    space::Params p;
+    p.mix = mix;
+    space::SpatialEngine e;
+    e.setParams(p);
+    e.prepare(fs);
+    Stereo y { Signal(x.l.size()), Signal(x.l.size()) };
+    e.process(x.l.data(), x.r.data(), y.l.data(), y.r.data(), (int) x.l.size());
+    return y;
+}
+
+void measureRooms()
+{
+    const double fs = 48000;
+    Stereo click { Signal(96000), Signal(96000) };
+    click.l[0] = click.r[0] = 1;
+    const Stereo rooms[2] = { throughSpacePan(click, fs, 1.0), impulse(roomLikeSpacePan(), fs, 2.0) };
+    for (int k = 0; k < 2; ++k)
+    {
+        const Stereo& ir = rooms[k];
+        const double all = energy(ir.l, 0, 96000);
+        std::printf("%s\n  level every 5 ms: ", k == 0 ? "SpacePan" : "Room");
+        for (size_t i = 0; i < 20; ++i)
+            std::printf("%.0f ", 10 * std::log10(energy(ir.l, i * 240, (i + 1) * 240) / all + 1e-9));
+        std::printf("\n  bands, first 80 ms / after: ");
+        for (double hz : { 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 14000.0 })
+        {
+            const Signal b = octave(ir.l, hz, fs);
+            std::printf("%.0f/%.0f ", 10 * std::log10(energy(b, 0, 3840) / all), 10 * std::log10(energy(b, 3840, 96000) / all));
+        }
+        std::printf("\n  ears alike: first 80 ms %.2f, after %.2f, energy %.1f dB\n", earsAlike(ir, 0, 3840), earsAlike(ir, 3840, 48000), 10 * std::log10(all));
+    }
+}
+
 void measure()
 {
+    measureRooms();
     const double fs = 48000;
     std::printf("gaussian noise through the ringing measure: ");
     const auto g = ringing(noise(1u << 17, 0.1f).l, fs, 0, 1e9);
@@ -290,7 +353,7 @@ void decayTimes()
 void tailQuality()
 {
     std::printf("Dense, even tails, unrelated left and right\n");
-    const double limitMs[kNumTypes] = { 45, 90, 45, 140 };
+    const double limitMs[kNumTypes] = { 80, 90, 45, 140 }; // Room's tail waits for its reflections first
     for (int t = 0; t < kNumTypes; ++t)
     {
         Params p = wetOnly((Type) t);
@@ -414,10 +477,10 @@ void dryAndDuck()
 }
 
 // Peak above 6 kHz relative to the sound, while a 220 Hz tone plays and one thing changes
-double clickDb(const std::function<void(Params&)>& change)
+double clickDb(const std::function<void(Params&)>& change, Type from = Type::hall)
 {
     const double fs = 48000;
-    Params p = wetOnly(Type::hall);
+    Params p = wetOnly(from);
     p.mix = 0.6;
     p.modulation = 0;
     Engine e;
@@ -459,6 +522,7 @@ void noClicks()
         { "nothing", [](Params&) {} },
         { "type", [](Params& p) { p.type = Type::room; } },
         { "size", [](Params& p) { p.size = 0.9; } },
+        { "type to room, then its size", [](Params& p) { p.type = Type::room; p.size = 0.2; } },
         { "decay", [](Params& p) { p.decay = 20; } },
         { "pre-delay", [](Params& p) { p.preDelay = 0.2; } },
         { "diffusion", [](Params& p) { p.diffusion = 0; } },
@@ -475,6 +539,11 @@ void noClicks()
     {
         const double db = clickDb(c.second);
         check(db < -40, std::string(c.first) + fmt(": %.0f dB", db));
+    }
+    for (double size : { 0.0, 1.0 })
+    {
+        const double db = clickDb([size](Params& p) { p.size = size; }, Type::room);
+        check(db < -40, fmt("Room to size %.0f: %.0f dB", size, db));
     }
 }
 
@@ -581,7 +650,7 @@ void writeWav(const std::string& path, const Stereo& x, double fs)
 // ReverbTests --render <out.wav> <in.wav> [name=value ...]: names are those of Params; seconds=, tail=, gain=
 int render(int argc, char** argv)
 {
-    double fs = 48000, seconds = 1e9, tail = 4, gain = 1, freezeAt = -1;
+    double fs = 48000, seconds = 1e9, tail = 4, gain = 1, freezeAt = -1, spacePan = -1;
     Stereo x = readWav(argv[3], fs);
     Params p;
     for (int i = 4; i < argc; ++i)
@@ -606,6 +675,7 @@ int render(int argc, char** argv)
         else if (k == "ducking") p.ducking = v;
         else if (k == "mix") p.mix = v;
         else if (k == "freezeAt") freezeAt = v;
+        else if (k == "spacePan") spacePan = v; // SpacePan's own settings instead, at this mix
         else if (k == "seconds") seconds = v;
         else if (k == "tail") tail = v;
         else if (k == "gain") gain = v;
@@ -623,6 +693,9 @@ int render(int argc, char** argv)
     e.setParams(p);
     e.prepare(fs);
     float peak = 0;
+    if (spacePan >= 0)
+        x = throughSpacePan(x, fs, spacePan);
+    else
     for (size_t i = 0; i < x.l.size(); i += 256)
     {
         p.freeze = freezeAt >= 0 && (double) i / fs >= freezeAt;
