@@ -53,6 +53,7 @@ const plugins = [
   { slug: "spacepan", name: "SpacePan", kind: "パン・リバーブ" },
   { slug: "cleardrive", name: "ClearDrive", kind: "ディストーション" },
   { slug: "tunesampler", name: "TuneSampler", kind: "サンプラー" },
+  { slug: "plainreverb", name: "PlainReverb", kind: "リバーブ" },
 ];
 
 mkdirSync(join(site, "assets", "og"), { recursive: true });

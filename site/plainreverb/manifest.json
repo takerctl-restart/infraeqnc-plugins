@@ -1,0 +1,165 @@
+{
+  "name": "PlainReverb",
+  "wasm": "plainreverb.wasm",
+  "ui": "../assets/ui-plainreverb.js",
+  "meterCount": 1,
+  "tapInput": true,
+  "params": [
+    {
+      "id": "type",
+      "name": "Type",
+      "type": "choice",
+      "options": [
+        "Room",
+        "Hall",
+        "Plate",
+        "Vast"
+      ],
+      "min": 0,
+      "max": 3,
+      "default": 1
+    },
+    {
+      "id": "decay",
+      "name": "Decay",
+      "min": 0.2,
+      "max": 30,
+      "centre": 2.5,
+      "default": 2.6,
+      "unit": "s",
+      "tip": "響きが消えるまでの長さです"
+    },
+    {
+      "id": "size",
+      "name": "Size",
+      "min": 0,
+      "max": 1,
+      "default": 0.5,
+      "unit": "pct",
+      "tip": "響く場所の広さです。広いほど、響きがゆっくり膨らみます"
+    },
+    {
+      "id": "preDelay",
+      "name": "Pre-Delay",
+      "min": 0,
+      "max": 500,
+      "centre": 80,
+      "default": 20,
+      "unit": "ms0",
+      "tip": "音が出てから響き始めるまでの間です。空けると元の音の輪郭が残ります"
+    },
+    {
+      "id": "diffusion",
+      "name": "Diffusion",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "unit": "pct",
+      "tip": "響きのきめ細かさです。下げると、はね返りの粒が聞こえてきます"
+    },
+    {
+      "id": "modulation",
+      "name": "Modulation",
+      "min": 0,
+      "max": 1,
+      "default": 0.25,
+      "unit": "pct",
+      "tip": "響きをわずかに揺らして、長い響きに厚みを出します"
+    },
+    {
+      "id": "lowDecay",
+      "name": "Low Decay",
+      "min": 0.1,
+      "max": 4,
+      "centre": 1,
+      "default": 1.2,
+      "unit": "pct",
+      "tip": "低い音の響きの長さと、その境目です。響きがこもるときは短くします"
+    },
+    {
+      "id": "lowFreq",
+      "name": "Low Freq",
+      "min": 50,
+      "max": 1000,
+      "centre": 220,
+      "default": 250,
+      "unit": "hz1",
+      "tip": "低い音の響きの長さと、その境目です。響きがこもるときは短くします"
+    },
+    {
+      "id": "highDecay",
+      "name": "High Decay",
+      "min": 0.05,
+      "max": 2,
+      "centre": 0.5,
+      "default": 0.4,
+      "unit": "pct",
+      "tip": "高い音の響きの長さと、その境目です。短いほど柔らかく、長いほど明るく響きます"
+    },
+    {
+      "id": "highFreq",
+      "name": "High Freq",
+      "min": 1000,
+      "max": 16000,
+      "centre": 4000,
+      "default": 5000,
+      "unit": "hz1",
+      "tip": "高い音の響きの長さと、その境目です。短いほど柔らかく、長いほど明るく響きます"
+    },
+    {
+      "id": "rangeLow",
+      "name": "Low Range",
+      "min": 20,
+      "max": 10000,
+      "centre": 450,
+      "default": 120,
+      "unit": "hz1",
+      "tip": "リバーブを掛ける音の範囲です。範囲の外の音は響かず、元のまま鳴ります"
+    },
+    {
+      "id": "rangeHigh",
+      "name": "High Range",
+      "min": 40,
+      "max": 20000,
+      "centre": 900,
+      "default": 16000,
+      "unit": "hz1",
+      "tip": "リバーブを掛ける音の範囲です。範囲の外の音は響かず、元のまま鳴ります"
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "min": 0,
+      "max": 1.5,
+      "default": 1,
+      "unit": "pct",
+      "tip": "響きの左右の広がりです。0 % で真ん中に集まります"
+    },
+    {
+      "id": "ducking",
+      "name": "Ducking",
+      "min": 0,
+      "max": 1,
+      "zeroOff": true,
+      "default": 0,
+      "unit": "pct",
+      "tip": "音が鳴っている間だけ響きを下げます。深く掛けても元の音が埋もれません"
+    },
+    {
+      "id": "mix",
+      "name": "Mix",
+      "min": 0,
+      "max": 1,
+      "default": 0.3,
+      "unit": "pct",
+      "tip": "元の音と響きの割合です。センドで使うときは 100 % にします"
+    },
+    {
+      "id": "freeze",
+      "name": "Freeze",
+      "type": "bool",
+      "default": 0,
+      "tip": "今の響きをそのまま鳴らし続けます。響きを下に敷いて、その上で弾けます"
+    }
+  ]
+}

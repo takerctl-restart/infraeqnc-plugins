@@ -7,6 +7,8 @@
 #include <functional>
 #include <vector>
 
+struct PartMapAccess;
+
 namespace ix
 {
 struct FactoryPreset
@@ -184,6 +186,7 @@ public:
     void follow() { if (presets.currentName() != shownName) refresh(); }
 
 private:
+    friend struct ::PartMapAccess; // the snapshot tools' part maps read the layout
     struct Row { juce::String name; bool heading = false; int factory = -1; };
 
     static juce::String utf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }

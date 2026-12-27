@@ -10,6 +10,7 @@
 | SpacePan | 頭と部屋の音の伝わり方をまねて、音源の位置と響きを決めるパン兼リバーブ |
 | ClearDrive | 帯域ごとに歪ませ、キャビネットの特性も組み込んだエレキギター用の歪みエフェクター |
 | TuneSampler | SFZ、SoundFont、DecentSampler の音源を同じ画面で鳴らし、音律も変えられるサンプラー |
+| PlainReverb | 癖のない響きのリバーブ。小さな部屋から、現実にはない広さまで響かせます |
 
 ビルド済みの zip は [Releases](../../releases) から入手できます。
 
@@ -17,7 +18,7 @@
 
 ```
 plugins/<Name>/Source/<Name>DSP.h   音の処理（JUCE に依存しない C++。VST3 とデモの両方で使う）
-plugins/<Name>/Source/dsp/          SpacePan と ClearDrive の音の処理（同じく JUCE に依存しない）
+plugins/<Name>/Source/dsp/          SpacePan、ClearDrive、PlainReverb の音の処理（同じく JUCE に依存しない）
 plugins/TuneSampler/Source/Player.*  音源の読み込みと演奏（sfizz と JUCE の一部を使う。VST3 とデモの両方で使う）
 plugins/<Name>/Source/Plugin*.cpp   JUCE のプラグイン本体と画面
 plugins/<Name>/Tests/               DSP の数値テストと、スナップショット画像を作る道具

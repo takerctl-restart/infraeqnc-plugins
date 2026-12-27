@@ -2,7 +2,10 @@
 // Usage: PlainReverbShot <outDir> <name> [sound.wav seconds [preset [freeze]]]
 //   -> <name>_snapshot.png and <name>_snapshot_2.0x.png, after so many seconds of the sound; preset is the number of
 //      a factory preset, and with a sixth argument the last two seconds are frozen
+//        PlainReverbShot <outDir> --parts <tools/parts/plainreverb.json> <sound.wav> <seconds>
+//   -> plainreverb-parts.png and plainreverb-parts.md, the numbered parts (Tests/Parts.h)
 #include "../Source/PluginEditor.h"
+#include "Parts.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
 
@@ -17,8 +20,16 @@ int main(int argc, char** argv)
     const juce::File dir { juce::String(argv[1]) };
     dir.createDirectory();
 
+    const bool partsMode = juce::String(argv[2]) == "--parts";
+    if (partsMode && argc < 6)
+    {
+        std::puts("usage: PlainReverbShot <outDir> --parts <registry.json> <sound.wav> <seconds>");
+        return 1;
+    }
+    const juce::String soundFile(argc > 4 ? argv[partsMode ? 4 : 3] : ""), length(argc > 4 ? argv[partsMode ? 5 : 4] : "");
+
     ReverbProcessor proc;
-    if (argc > 5)
+    if (! partsMode && argc > 5)
         proc.loadFactoryProgram(juce::String(argv[5]).getIntValue());
     double rate = 48000.0, seconds = 2.0;
     juce::AudioBuffer<float> sound(2, 1);
@@ -26,14 +37,14 @@ int main(int argc, char** argv)
     if (argc > 4)
     {
         juce::WavAudioFormat wav;
-        std::unique_ptr<juce::AudioFormatReader> in(wav.createReaderFor(new juce::FileInputStream(juce::File(juce::String(argv[3]))), true));
+        std::unique_ptr<juce::AudioFormatReader> in(wav.createReaderFor(new juce::FileInputStream(juce::File(soundFile)), true));
         if (in == nullptr)
         {
             std::puts("cannot read the sound");
             return 1;
         }
         rate = in->sampleRate;
-        seconds = juce::String(argv[4]).getDoubleValue();
+        seconds = length.getDoubleValue();
         sound.setSize(2, (int) in->lengthInSamples);
         in->read(&sound, 0, sound.getNumSamples(), 0, true, true);
         sound.applyGain(3.0f);
@@ -52,7 +63,7 @@ int main(int argc, char** argv)
         for (int c = 0; c < 2; ++c)
             if (const int n = juce::jmin(block, sound.getNumSamples() - pos); n > 0)
                 buf.copyFrom(c, 0, sound, c, pos, n);
-        if (argc > 6 && pos > (seconds - 2.0) * rate)
+        if (! partsMode && argc > 6 && pos > (seconds - 2.0) * rate)
             proc.state.getParameter(ParamId::freeze)->setValueNotifyingHost(1.0f);
         proc.processBlock(buf, midi);
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -73,6 +84,15 @@ int main(int argc, char** argv)
     std::printf("the picture: %.2f ms to take in 10 ms of sound, %.1f ms to draw (%.1f ms at most)\n",
                 taking / juce::jmax(1, blocks), total / juce::jmax(1, frames), slowest);
     editor.follow();
+
+    if (partsMode)
+    {
+        auto shot = ix::partmap::shoot(editor, PartMapAccess::collect(editor), juce::String::fromUTF8(u8"初期の設定でドラムを鳴らしたところ"));
+        const int added = ix::partmap::write({ shot }, kName, juce::File(juce::String(argv[3])), dir);
+        std::printf("%d new part(s)\n", added);
+        ed.reset();
+        return 0;
+    }
 
     juce::PNGImageFormat png;
     for (const float scale : { 1.0f, 2.0f })

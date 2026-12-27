@@ -126,6 +126,7 @@ jobs:
           node wasm/equiv/tunesampler.mjs
           node wasm/equiv/bypass.mjs
           node wasm/equiv/tone-curve.mjs
+          node wasm/equiv/decay-curve.mjs
           node wasm/equiv/gain-curve.mjs
 
       - name: Check typed values (the same cases as the plugins' ValueEntryTests)

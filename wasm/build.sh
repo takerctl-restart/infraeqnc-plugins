@@ -16,10 +16,10 @@ else
   [ -x "$emxx.exe" ] && emxx="$emxx.exe"   # Windows: call the exe directly (emsdk_env.sh does not set PATH under Git Bash)
 fi
 
-build() { # name  plugin-folder
+build() { # name  plugin-folder  [another plugin whose sound code it uses]
   local name="$1" plugin="$2"
   mkdir -p "$site/$name"
-  "$emxx" "$here/$name.cpp" -I "$repo/plugins/$plugin/Source" -I "$repo/plugins/$plugin/Source/dsp" -std=c++17 -O3 -fno-exceptions -fno-rtti \
+  "$emxx" "$here/$name.cpp" -I "$repo/plugins/$plugin/Source" -I "$repo/plugins/$plugin/Source/dsp" ${3:+-I "$repo/plugins/$3/Source/dsp"} -std=c++17 -O3 -fno-exceptions -fno-rtti \
     --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=16MB \
     -o "$site/$name/$name.wasm"
   echo "built $name.wasm ($(wc -c < "$site/$name/$name.wasm") bytes)"
@@ -30,6 +30,7 @@ build finetune FineTune
 build relativecomp RelativeComp
 build spacepan SpacePan
 build cleardrive ClearDrive
+build plainreverb PlainReverb SpacePan
 
 # TuneSampler: the plugin's sources over sfizz and parts of JUCE, so it has a CMake project of its own.
 # Needs cmake, and ninja or make ($CMAKE and $NINJA name them when they are not on PATH).

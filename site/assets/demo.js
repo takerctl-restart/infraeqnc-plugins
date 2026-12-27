@@ -30,8 +30,11 @@ function signed(v, decimals) {
 }
 function format(p, v) {
   switch (p.unit) {
-    case 'pct': return `${Math.round(v * 100)} %`;
+    case 'pct': return p.zeroOff && v < 0.005 ? 'Off' : `${Math.round(v * 100)} %`;
     case 'hz': return v >= 1000 ? `${(v / 1000).toFixed(2)} kHz` : `${Math.round(v)} Hz`;
+    case 'hz1': return v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${Math.round(v)} Hz`;
+    case 's': return `${v.toFixed(v < 1 ? 2 : 1)} s`;
+    case 'ms0': return `${Math.round(v)} ms`;
     case 'hz2': return `${v.toFixed(2)} Hz`;
     case 'ms': return `${v.toFixed(1)} ms`;
     case 'db': return `${(Math.abs(v) < 0.05 ? 0 : v).toFixed(1)} dB`;
@@ -82,7 +85,7 @@ function ensureEngine() {
     node = new AudioWorkletNode(ctx, 'plugin-demo', {
       numberOfInputs: manifest.sidechain ? 2 : 1, numberOfOutputs: 1, outputChannelCount: [2],
       channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-      processorOptions: { wasm, defaults: values.slice(), meterCount: manifest.meterCount ?? 4, sidechain: !!manifest.sidechain },
+      processorOptions: { wasm, defaults: values.slice(), meterCount: manifest.meterCount ?? 4, sidechain: !!manifest.sidechain, tapInput: !!manifest.tapInput },
     });
     node.port.onmessage = (e) => {
       if (e.data.type !== 'meters') return;

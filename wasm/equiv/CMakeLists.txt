@@ -8,7 +8,7 @@ set (CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_options ($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 # Same list as wasm/build.sh: <wrapper name> <plugin folder>
-set (DEMOS widechorus WideChorus finetune FineTune relativecomp RelativeComp spacepan SpacePan cleardrive ClearDrive)
+set (DEMOS widechorus WideChorus finetune FineTune relativecomp RelativeComp spacepan SpacePan cleardrive ClearDrive plainreverb PlainReverb)
 
 list (LENGTH DEMOS count)
 math (EXPR last "${count} - 1")
@@ -28,3 +28,5 @@ foreach (i RANGE 0 ${last} 2)
     endif ()
     target_compile_definitions (equiv-${name} PRIVATE "PLUG_WRAPPER=\"${name}.cpp\"" PLUG_HAS_KEY=${key})
 endforeach ()
+# PlainReverb's Room uses SpacePan's reflections
+target_include_directories (equiv-plainreverb PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/SpacePan/Source/dsp")

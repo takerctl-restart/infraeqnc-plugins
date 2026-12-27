@@ -6,7 +6,7 @@
 class PluginDemoProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
-    const { wasm, defaults, meterCount = 4, sidechain = false } = options.processorOptions;
+    const { wasm, defaults, meterCount = 4, sidechain = false, tapInput = false } = options.processorOptions;
     this.meterCount = meterCount;
     this.sidechain = sidechain;
     const module = new WebAssembly.Module(wasm);
@@ -34,6 +34,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     this.sinceMeter = 0;
     this.scope = new Float32Array(2 * 2048);       // what is heard, interleaved L R, for the vectorscope
     this.scopePos = 0;
+    this.tap = tapInput ? { data: new Float32Array(8192), n: 0 } : null; // everything that came in since the last message, mono
     if (sidechain) {                                // mono, for a spectrum analyser: input before processing, key, plugin output
       this.anSelf = new Float32Array(4096); this.anKey = new Float32Array(4096); this.anOut = new Float32Array(4096); this.anPos = 0;
     }
@@ -77,6 +78,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
 
     const bL = this.view(0, n), bR = this.view(1, n);
     if (inL) { bL.set(inL); bR.set(inR); } else { bL.fill(0); bR.fill(0); }
+    if (this.tap) for (let i = 0; i < n && this.tap.n < this.tap.data.length; i++) this.tap.data[this.tap.n++] = 0.5 * (bL[i] + bR[i]);
     if (this.sidechain) {
       const key = inputs[1] ?? [];
       const kL = this.view(4, n), kR = this.view(5, n);
@@ -143,6 +145,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
         dryDb: 20 * Math.log10(this.dryGain),
       };
       const transfer = [scope.buffer];
+      if (this.tap) { msg.input = this.tap.data.slice(0, this.tap.n); this.tap.n = 0; transfer.push(msg.input.buffer); }
       if (this.sidechain) { // oldest first
         const order = (a) => { const o = new Float32Array(a.length); o.set(a.subarray(this.anPos)); o.set(a.subarray(0, this.anPos), a.length - this.anPos); return o; };
         msg.analyser = { self: order(this.anSelf), key: order(this.anKey), out: order(this.anOut), keyConnected: !!(inputs[1] ?? [])[0] };
