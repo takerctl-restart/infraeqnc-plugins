@@ -1,5 +1,5 @@
 // Renders the editor offscreen and writes the VST3 snapshot images.
-// Usage: TuneSamplerShot <outDir> <ClassID> [instrument.sfz] [tab] [factory tuning number, or "list" for an instrument's controls in rows]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
+// Usage: TuneSamplerShot <outDir> <ClassID> [instrument.sfz] [tab] [factory tuning number, or "list" for an instrument's controls in rows [root, 0 = C]]   -> <ClassID>_snapshot.png and <ClassID>_snapshot_2.0x.png
 //        TuneSamplerShot <outDir> --parts <tools/parts/tunesampler.json> <SFZ with an ARIA screen> <SoundFont> <folder of instruments>
 //            -> tunesampler-parts-*.png and tunesampler-parts.md (Tests/Parts.h). The folder goes into the library under
 //               APPDATA, so point that somewhere else first.
@@ -61,6 +61,8 @@ int main (int argc, char** argv)
     if (argc > 5 && juce::String (argv[5]) == "list") proc.state.state.setProperty ("controlList", true, nullptr);
     else if (argc > 5) proc.setTuning (tuning::factory()[(size_t) juce::jlimit (0, (int) tuning::factory().size() - 1, juce::String (argv[5]).getIntValue())]);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    if (argc > 6) // the root, moved by the host while the window is open
+        if (auto* p = proc.state.getParameter (ParamId::root)) p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::String (argv[6]).getIntValue()));
 
     juce::PNGImageFormat png;
     auto save = [&] (float scale, const juce::String& file)

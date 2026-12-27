@@ -54,7 +54,7 @@ void CentsBars::paint(juce::Graphics& g)
         g.fillRect(bar.getHeight() < 1.0f ? bar.withHeight(1.0f) : bar);
         g.setFont(juce::FontOptions(11.0f));
         g.setColour(c == 0.0 ? dim : ix::colour::text);
-        g.drawText((c > 0 ? "+" : "") + juce::String(c, std::abs(c - std::round(c)) < 0.05 ? 0 : 1),
+        g.drawText((c > 0 ? "+" : "") + (std::abs(c - std::round(c)) < 0.05 ? juce::String(juce::roundToInt(c)) : juce::String(c, 1)),
                    juce::Rectangle<float>(col.getX(), 0.0f, w, 16.0f), juce::Justification::centred);
         g.setColour(dim);
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
