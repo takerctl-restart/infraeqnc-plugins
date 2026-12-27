@@ -82,7 +82,11 @@ juce::String controlValues(const instui::Model& model)
 
 // ---------------------------------------------------------------- Player
 
-Player::Player() { forgetNotes(); }
+Player::Player()
+{
+    key69.fill(440.0f); // until the first setTuning: equal temperament
+    forgetNotes();
+}
 
 void Player::forgetNotes()
 {
@@ -165,7 +169,7 @@ void Player::render(Instrument& in, juce::AudioBuffer<float>& buffer, const juce
         }
 
     // The tuning's root, for the notes that start from now on; sfizz fixes a note's pitch when it starts
-    if (const int root = juce::jlimit(0, 11, common.root); root != rootNow)
+    if (const int root = chordMode ? 0 : juce::jlimit(0, 11, common.root); root != rootNow)
     {
         rootNow = root;
         synth.setScalaRootKey(60 + root);

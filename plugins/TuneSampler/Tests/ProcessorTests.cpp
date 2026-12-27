@@ -386,6 +386,12 @@ int main()
             check(std::abs(held - 440.0 * std::pow(2.0, -9.0 / 12.0) * 1.25) < 0.5 && std::abs(next - d4 * 1.25) < 0.5 && moved->getTuning().root == 2,
                   juce::String::formatted("Root moved from C to D by the host: the held E stays at %.2f Hz, the next F# at %.2f", held, next));
 
+            // Chord takes no notice of the root, also while it moves
+            auto t = tuning::factory()[10];
+            t.root = 5;
+            const double plain = tuned(t, 69);
+            check(t.mode == tuning::chord && std::abs(plain - 440.0) < 0.3, juce::String::formatted("Chord with the root on F: a single A4 at %.2f Hz", plain));
+
             // Songs of 0.1.0, where the root was no parameter: Just stays from C, EDO keeps its root
             auto old = [&](tuning::Settings t, int root) {
                 auto p = make();

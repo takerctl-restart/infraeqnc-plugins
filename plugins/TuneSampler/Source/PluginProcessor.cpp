@@ -226,7 +226,7 @@ tuning::Settings SamplerProcessor::getTuning() const
 
 void SamplerProcessor::setTuning(const tuning::Settings& t)
 {
-    if (auto* p = state.getParameter(ParamId::root); t.root != juce::roundToInt(value(ParamId::root)))
+    if (auto* p = state.getParameter(ParamId::root); p != nullptr && t.root != juce::roundToInt(value(ParamId::root)))
     {
         p->beginChangeGesture();
         p->setValueNotifyingHost(p->convertTo0to1((float) t.root));
