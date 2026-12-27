@@ -296,7 +296,7 @@ export function mount(api) {
 
     drawFlow(frozen);
     g.save();
-    g.beginPath(); g.rect(L, yHigh, PW, yLow - yHigh); g.clip();
+    g.beginPath(); g.rect(L, yHigh, PW, Math.max(0, yLow - yHigh)); g.clip(); // typed values can cross them; then nothing gets reverb
     g.drawImage(small, L, TOP, PW, PH);
     g.restore();
 
@@ -339,7 +339,7 @@ export function mount(api) {
     // The range
     const hot = (id) => hover === id || grab === id || hover === 'range' || grab === 'range';
     g.fillStyle = hot('range') ? '#fff' : TEXT;
-    g.fillRect(L - 1, yHigh, 6, yLow - yHigh);
+    g.fillRect(L - 1, yHigh, 6, Math.max(0, yLow - yHigh));
     g.font = font(11.5); g.lineWidth = 1;
     for (const [id, name, y] of [['rangeHigh', 'High Range', yHigh], ['rangeLow', 'Low Range', yLow]]) {
       g.strokeStyle = hot(id) ? TEXT : '#a5a7ab';
@@ -432,12 +432,8 @@ export function mount(api) {
     for (const id of idsFor(hitTest(local(e)))) setValue(indexOf[id], params[indexOf[id]].default);
     sync();
   });
-  // The knobs change values on their own; the presets' lamps follow
-  for (const t of ['pointermove', 'pointerup', 'wheel', 'keyup', 'dblclick', 'focusout']) {
-    el.querySelector('.cd-body').addEventListener(t, () => requestAnimationFrame(mark), { passive: true });
-  }
 
-  let last = 0;
+  let last = 0, marked = '';
   (function frame(now = 0) {
     const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now;
@@ -445,6 +441,8 @@ export function mount(api) {
     if (Math.abs(newest - flow) > 0.25) flow = newest;
     else if (v('freeze') < 0.5) flow = Math.max(flow, Math.min(newest, flow + dt + 0.1 * (newest - 0.04 - flow - dt)));
     updateOutput(dt);
+    const current = values.join();
+    if (current !== marked) { marked = current; mark(); } // the knobs change values on their own; the presets' lamps follow
     const visible = lastHeard >= 0 && columns - lastHeard < COLUMNS;
     const key = [values, hover, grab, canvas.clientWidth, devicePixelRatio, visible ? flow : 0].join();
     if (stale || key !== shown) draw(); // nothing sounds and nothing moves: no work

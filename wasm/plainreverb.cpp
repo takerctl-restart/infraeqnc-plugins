@@ -43,7 +43,7 @@ PLUG_EXPORT ("plug_set") void plug_set (int index, float v)
 {
     switch (index)
     {
-        case 0:  params.type = (reverb::Type) std::clamp ((int) v, 0, reverb::kNumTypes - 1); break;
+        case 0:  params.type = (reverb::Type) std::clamp ((int) std::lround (v), 0, reverb::kNumTypes - 1); break;
         case 1:  params.decay = v; break;
         case 2:  params.size = v; break;
         case 3:  params.preDelay = v * 0.001; break;
@@ -67,8 +67,10 @@ PLUG_EXPORT ("plug_process") void plug_process (int n)
 {
     n = std::clamp (n, 0, kMaxBlock);
     engine.setParams (params);
-    std::copy_n (buf[0], n, buf[2]);
-    std::copy_n (buf[1], n, buf[3]);
+    // As in the plugin: a broken sample in the visitor's file would circulate for ever, so it counts as silence
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < n; ++i)
+            buf[2 + c][i] = std::abs (buf[c][i]) < 1.0e4f ? buf[c][i] : 0.0f;
     engine.process (buf[2], buf[3], n);
 }
 

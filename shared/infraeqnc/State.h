@@ -22,6 +22,10 @@ inline void restoreState (juce::AudioProcessorValueTreeState& apvts, const void*
     for (auto* p : apvts.processor.getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (auto* v = apvts.getRawParameterValue (rp->paramID))
-                rp->setValueNotifyingHost (rp->convertTo0to1 (v->load()));
+            {
+                // A damaged file can hold "nan"; the parameter then goes back to its default
+                const float x = v->load();
+                rp->setValueNotifyingHost (std::isfinite (x) ? rp->convertTo0to1 (x) : rp->getDefaultValue());
+            }
 }
 } // namespace ix

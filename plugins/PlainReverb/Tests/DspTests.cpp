@@ -1,5 +1,5 @@
 // Measures the reverb the way a room is measured: from its impulse response.
-//   PlainReverbTests                        the checks
+//   PlainReverbTests [names | --except names]   the checks
 //   PlainReverbTests --measure              the figures for every type
 //   PlainReverbTests --render <out.wav> <in.wav> [name=value ...]   a listening example
 
@@ -440,6 +440,68 @@ void freezeHolds()
     }
 }
 
+// Held sound: other settings may change meanwhile; letting go must not jump
+void freezeLetsGo()
+{
+    std::printf("Letting go of a held sound\n");
+    struct Case { const char* name; std::function<void(Params&)> change; bool frozenFromStart; };
+    const Case cases[] = { { "nothing changed", [](Params&) {}, false },
+                           { "Decay 0.3 to 20 s meanwhile", [](Params& p) { p.decay = 20; }, false },
+                           { "size and type changed meanwhile", [](Params& p) { p.size = 0.9; p.type = Type::plate; }, false },
+                           { "opened frozen", [](Params&) {}, true } };
+    double drift = 0;
+    for (const auto& c : cases)
+    {
+        Params p = wetOnly(Type::hall);
+        p.decay = 0.3;
+        p.modulation = 0;
+        p.freeze = c.frozenFromStart;
+        Engine e;
+        e.setParams(p);
+        e.prepare(48000);
+        Stereo x { Signal(48000 * 8), Signal(48000 * 8) };
+        for (size_t i = 0; i < x.l.size(); ++i)
+            x.l[i] = x.r[i] = (float) (0.2 * std::sin(2 * kPi * 220 * (double) i / 48000) * std::min(1.0, (double) i / 24000));
+        for (size_t i = 0; i < x.l.size(); i += 480)
+        {
+            if (i == 48000 * 2) p.freeze = true;
+            if (i == 48000 * 3) c.change(p);
+            if (i == 48000 * 5) p.freeze = false;
+            e.setParams(p);
+            e.process(x.l.data() + i, x.r.data() + i, 480);
+        }
+        const double held = rmsDb(x.l, 48000 * 5 / 2, 48000 * 3), later = rmsDb(x.l, 48000 * 9 / 2, 48000 * 5);
+        // Above 6 kHz there is nothing but clicks
+        Signal y = x.l;
+        const double w = 2 * kPi * 6000 / 48000, cw = std::cos(w), al = std::sin(w) / std::sqrt(2.0), a0 = 1 + al;
+        for (int pass = 0; pass < 3; ++pass)
+        {
+            double z1 = 0, z2 = 0;
+            for (auto& s : y)
+            {
+                const double in = s, b = (1 + cw) / 2 / a0, out = b * in + z1;
+                z1 = -2 * b * in + 2 * cw / a0 * out + z2;
+                z2 = b * in - (1 - al) / a0 * out;
+                s = (float) out;
+            }
+        }
+        double peak = 0;
+        for (size_t i = 48000 * 4; i < y.size(); ++i)
+            peak = std::max(peak, (double) std::abs(y[i]));
+        const double click = 20 * std::log10(peak + 1e-9) + 17.0; // the tone is at -17 dB
+        check(click < -40, std::string(c.name) + fmt(": click %.0f dB", click));
+        if (! c.frozenFromStart)
+        {
+            // A single tone drifts a little by itself; the settings must not add to that
+            if (&c == cases)
+                drift = later - held;
+            check(std::abs(later - held - drift) < 0.1 && std::abs(drift) < 2.0, std::string(c.name) + fmt(": held level moved %+.1f dB", later - held));
+        }
+        const double after = rmsDb(x.l, 48000 * 7, 48000 * 8);
+        check(after > -30 && after < -10, std::string(c.name) + fmt(": %.1f dB two seconds after", after));
+    }
+}
+
 void dryAndDuck()
 {
     std::printf("Mix, ducking and pre-delay\n");
@@ -564,6 +626,7 @@ void noClicks()
         { "decay ratios", [](Params& p) { p.lowRatio = 0.2; p.highRatio = 0.1; } },
         { "range low", [](Params& p) { p.rangeLowHz = 400; } },
         { "range high", [](Params& p) { p.rangeHighHz = 1500; } },
+        { "range low, just past its end", [](Params& p) { p.rangeLowHz = 21; } },
         { "ducking", [](Params& p) { p.ducking = 1; } },
         { "width", [](Params& p) { p.width = 0; } },
         { "mix", [](Params& p) { p.mix = 0; } },
@@ -763,15 +826,29 @@ int main(int argc, char** argv)
     if (argc > 3 && std::strcmp(argv[1], "--render") == 0)
         return render(argc, argv);
 
-    decayTimes();
-    tailQuality();
-    levels();
-    longest();
-    freezeHolds();
-    dryAndDuck();
-    rangeIsKept();
-    noClicks();
-    blocksAndReset();
+    // Named tests only, or every test but the named ones after --except
+    const std::pair<const char*, void (*)()> tests[] = {
+        { "DecayTimes", decayTimes }, { "TailQuality", tailQuality }, { "Levels", levels }, { "Longest", longest }, { "FreezeHolds", freezeHolds },
+        { "FreezeLetsGo", freezeLetsGo }, { "DryAndDuck", dryAndDuck }, { "Range", rangeIsKept }, { "NoClicks", noClicks }, { "BlocksAndReset", blocksAndReset },
+    };
+    const bool except = argc > 1 && std::strcmp(argv[1], "--except") == 0;
+    int ran = 0;
+    for (const auto& t : tests)
+    {
+        bool named = false;
+        for (int i = except ? 2 : 1; i < argc; ++i)
+            named = named || std::strcmp(argv[i], t.first) == 0;
+        if (argc == 1 || named != except)
+        {
+            t.second();
+            ++ran;
+        }
+    }
+    if (ran == 0)
+    {
+        std::puts("no such test");
+        return 1;
+    }
     std::printf(failures == 0 ? "\nAll checks passed\n" : "\n%d checks FAILED\n", failures);
     return failures != 0;
 }

@@ -284,7 +284,8 @@ void ReverbView::drawRange(juce::Graphics& g) const
     const float yHigh = yOf(shown.rangeHighHz), yLow = yOf(shown.rangeLowHz);
     auto hot = [this](Item i) { return hover == i || grab == i || hover == Item::Range || grab == Item::Range; };
     g.setColour(hot(Item::Range) ? juce::Colours::white : ix::colour::text);
-    g.fillRect(juce::Rectangle<float>::leftTopRightBottom(r.getX() - 1.0f, yHigh, r.getX() + 5.0f, yLow));
+    if (yHigh < yLow)
+        g.fillRect(juce::Rectangle<float>::leftTopRightBottom(r.getX() - 1.0f, yHigh, r.getX() + 5.0f, yLow));
     g.setFont(juce::FontOptions(11.5f));
     for (Item i : { Item::RangeHigh, Item::RangeLow })
     {
@@ -340,6 +341,7 @@ void ReverbView::paint(juce::Graphics& g)
     g.fillRoundedRectangle(getLocalBounds().toFloat(), ix::corner);
 
     drawFlow();
+    if (shown.rangeLowHz < shown.rangeHighHz) // the host's automation can cross them; then nothing gets reverb
     {
         juce::Graphics::ScopedSaveState save(g);
         g.reduceClipRegion(juce::Rectangle<float>::leftTopRightBottom(r.getX(), yOf(shown.rangeHighHz), r.getRight(), yOf(shown.rangeLowHz)).toNearestInt());

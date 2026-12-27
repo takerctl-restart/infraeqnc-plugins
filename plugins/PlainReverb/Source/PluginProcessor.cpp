@@ -98,21 +98,21 @@ void ReverbProcessor::prepareToPlay(double sampleRate, int)
 
 double ReverbProcessor::getTailLengthSeconds() const
 {
-    // A held sound has no end; hosts that ask would cut it, so name a long time
+    // A held sound has no end (the format has a value of its own for that)
     if (value(ParamId::freeze) > 0.5f)
-        return 3600.0;
+        return std::numeric_limits<double>::infinity();
     return value(ParamId::decay) * std::max({ 1.0f, value(ParamId::lowDecay), value(ParamId::highDecay) }) + 1.0;
 }
 
 reverb::Params ReverbProcessor::params(double bpm) const
 {
     reverb::Params p;
-    p.type = (reverb::Type) juce::jlimit(0, reverb::kNumTypes - 1, (int) value(ParamId::type));
+    p.type = (reverb::Type) juce::jlimit(0, reverb::kNumTypes - 1, juce::roundToInt(value(ParamId::type)));
     p.decay = value(ParamId::decay);
     p.size = value(ParamId::size);
     p.preDelay = value(ParamId::preDelay) * 0.001;
     if (value(ParamId::preSync) > 0.5f)
-        p.preDelay = kNotes[juce::jlimit(0, (int) std::size(kNotes) - 1, (int) value(ParamId::preNote))].quarters * 60.0 / bpm;
+        p.preDelay = kNotes[juce::jlimit(0, (int) std::size(kNotes) - 1, juce::roundToInt(value(ParamId::preNote)))].quarters * 60.0 / bpm;
     p.diffusion = value(ParamId::diffusion);
     p.modulation = value(ParamId::modulation);
     p.width = value(ParamId::width);

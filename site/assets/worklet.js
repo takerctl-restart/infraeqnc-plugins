@@ -99,13 +99,21 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     const mask = this.dry[0].length - 1;
     const wL = this.view(2, n), wR = this.view(3, n);
 
+    // Loudness is compared only while the dry sound plays. In its pauses a reverb rings on alone; measuring then
+    // would turn it down further and further.
+    let sounds = 0;
+    for (let i = 0; i < n; i++) { const d = this.dry[0][(this.dryPos + i - this.latency) & mask], e = this.dry[1][(this.dryPos + i - this.latency) & mask]; sounds += d * d + e * e; }
+    const listen = sounds / (2 * n) > 1e-7; // -70 dB
+
     for (let i = 0; i < n; i++) {
       // latency-aligned dry
       const r = (this.dryPos + i - this.latency) & mask;
       const dL = this.dry[0][r], dR = this.dry[1][r];
 
-      this.eWet = this.eCoeff * this.eWet + (1 - this.eCoeff) * 0.5 * (wL[i] * wL[i] + wR[i] * wR[i]);
-      this.eDry = this.eCoeff * this.eDry + (1 - this.eCoeff) * 0.5 * (dL * dL + dR * dR);
+      if (listen) {
+        this.eWet = this.eCoeff * this.eWet + (1 - this.eCoeff) * 0.5 * (wL[i] * wL[i] + wR[i] * wR[i]);
+        this.eDry = this.eCoeff * this.eDry + (1 - this.eCoeff) * 0.5 * (dL * dL + dR * dR);
+      }
 
       const target = this.bypass ? 1 : 0;
       if (this.mixT < target) this.mixT = Math.min(target, this.mixT + this.mixStep);

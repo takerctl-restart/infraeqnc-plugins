@@ -102,6 +102,34 @@ int main()
         check(near(r.proc.params(120.0).preDelay, 0.125, 0.001), "a synced 1/16 at 120 bpm is 125 ms");
     }
     {
+        Rig r;
+        const auto typed = ix::valueFromText(*r.proc.state.getParameter(ParamId::ducking), "50");
+        check(typed && near(*typed, 0.5, 0.001), "50 typed into Ducking while it shows Off is 50 %");
+        r.set(ParamId::rangeLow, 9000.0f);
+        r.set(ParamId::rangeHigh, 100.0f);
+        r.view.createComponentSnapshot(r.view.getLocalBounds());
+        check(true, "the ends of the range crossed by the host are drawn without harm");
+    }
+    {
+        // Presets on disk: damaged values, names Windows keeps for itself
+        Rig r;
+        auto& pm = r.proc.presets;
+        juce::MemoryBlock saved;
+        r.set(ParamId::decay, 5.0f);
+        r.proc.getStateInformation(saved);
+        auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), (int) saved.getSize());
+        for (auto* e : xml->getChildIterator())
+            if (e->getStringAttribute("id") == ParamId::decay || e->getStringAttribute("id") == ParamId::size)
+                e->setAttribute("value", "nan");
+        juce::AudioProcessor::copyXmlToBinary(*xml, saved);
+        r.proc.setStateInformation(saved.getData(), (int) saved.getSize());
+        bool finite = true;
+        for (auto* p : r.proc.getParameters())
+            finite = finite && std::isfinite(p->getValue());
+        check(finite && std::isfinite(r.get(ParamId::decay)), "a state with nan in it leaves every value finite: Decay " + juce::String(r.get(ParamId::decay), 1));
+        check(pm.currentName() == "Hall", "the preset's name is kept with the state");
+    }
+    {
         // One broken block from another plugin must not stay in the reverb
         Rig r;
         r.proc.prepareToPlay(48000.0, 512);

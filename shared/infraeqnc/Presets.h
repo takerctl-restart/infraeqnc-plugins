@@ -83,9 +83,12 @@ public:
     {
         const auto file = fileFor (name);
         if (! folder().createDirectory()) return false;
+        auto tree = state.copyState();
+        tree.setProperty ("presetName", file.getFileNameWithoutExtension(), nullptr);
+        const auto xml = tree.createXml();
+        if (xml == nullptr || ! xml->writeTo (file)) return false;
         setCurrentName (file.getFileNameWithoutExtension());
-        const auto xml = state.copyState().createXml();
-        return xml != nullptr && xml->writeTo (file);
+        return true;
     }
 
     bool deleteUser (const juce::String& name)
@@ -96,13 +99,19 @@ public:
     }
 
     // Name of the preset loaded last; stored with the plugin state
-    juce::String currentName() const { return state.state.getProperty ("presetName").toString(); }
+    // (through copyState, which waits for a host that is restoring the state on another thread)
+    juce::String currentName() const { return state.copyState().getProperty ("presetName").toString(); }
     void setCurrentName (const juce::String& name) { state.state.setProperty ("presetName", name, nullptr); }
 
 private:
     juce::File fileFor (const juce::String& name) const
     {
-        return folder().getChildFile (juce::File::createLegalFileName (name.trim()) + ".xml");
+        // Windows keeps these names for devices, with any extension
+        static const juce::StringArray devices { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                                                 "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+        auto legal = juce::File::createLegalFileName (name.trim());
+        if (devices.contains (legal.upToFirstOccurrenceOf (".", false, false).trim(), true)) legal << "_";
+        return folder().getChildFile (legal + ".xml");
     }
 
     void apply (const std::function<float (const juce::String&, float)>& valueOf)
@@ -111,7 +120,10 @@ private:
             if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
             {
                 if (kept.contains (rp->getParameterID())) continue;
-                const float v = valueOf (rp->getParameterID(), rp->convertFrom0to1 (rp->getDefaultValue()));
+                const float standard = rp->convertFrom0to1 (rp->getDefaultValue());
+                const float read = valueOf (rp->getParameterID(), standard);
+                const auto& range = rp->getNormalisableRange();
+                const float v = std::isfinite (read) ? juce::jlimit (range.start, range.end, read) : standard; // files can be damaged
                 rp->beginChangeGesture();
                 rp->setValueNotifyingHost (rp->convertTo0to1 (v));
                 rp->endChangeGesture();
@@ -147,6 +159,9 @@ public:
             addAndMakeVisible (c);
         refresh();
     }
+
+    // A window left open would outlive the plugin's own
+    ~PresetPanel() override { delete open.getComponent(); }
 
     void resized() override
     {
@@ -223,64 +238,79 @@ private:
         refresh(); // a heading is not a preset: the selection stays on the loaded one
     }
 
-    juce::MessageBoxOptions box (juce::MessageBoxIconType icon, const juce::String& title, const juce::String& text)
+    // One window at a time, closed together with the panel. The answer is the number of the button, 0 for Cancel.
+    // `more` can add to the window before it opens; `answer` gets it back while it still exists.
+    void ask (const juce::String& title, const juce::String& text, const juce::StringArray& buttons,
+              std::function<void (int, juce::AlertWindow&)> answer = {}, const std::function<void (juce::AlertWindow&)>& more = {})
     {
-        return juce::MessageBoxOptions().withIconType (icon).withTitle (title).withMessage (text).withAssociatedComponent (this);
+        delete open.getComponent();
+        auto* w = new juce::AlertWindow (title, text, juce::MessageBoxIconType::NoIcon, this);
+        open = w;
+        if (more) more (*w);
+        for (int i = 0; i < buttons.size(); ++i)
+            w->addButton (buttons[i], buttons[i] == "Cancel" ? 0 : i + 1,
+                          i == 0 ? juce::KeyPress (juce::KeyPress::returnKey) : juce::KeyPress (juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<juce::AlertWindow> safe (w);
+        juce::Component::SafePointer<PresetPanel> panel (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, panel, answer] (int result)
+        {
+            if (safe != nullptr && panel != nullptr && answer) answer (result, *safe);
+        }), true);
+    }
+
+    // Once the window that is answering has gone
+    void afterwards (std::function<void (PresetPanel&)> f)
+    {
+        juce::Component::SafePointer<PresetPanel> panel (this);
+        juce::MessageManager::callAsync ([panel, f] { if (panel != nullptr) f (*panel); });
     }
 
     void save()
     {
-        auto* w = new juce::AlertWindow ("Save preset", "Preset name", juce::MessageBoxIconType::NoIcon, this);
         const auto current = presets.currentName();
-        w->addTextEditor ("name", presets.isFactoryName (current) ? juce::String() : current);
-        w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        juce::Component::SafePointer<PresetPanel> safe (this);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+        ask ("Save preset", "Preset name", { "Save", "Cancel" }, [this] (int result, juce::AlertWindow& w)
         {
-            if (result != 1 || safe == nullptr) return;
-            const auto name = juce::File::createLegalFileName (w->getTextEditorContents ("name").trim());
-            if (name.isNotEmpty()) safe->saveAs (name);
-        }), true);
+            const auto name = juce::File::createLegalFileName (w.getTextEditorContents ("name").trim());
+            if (result == 1 && name.isNotEmpty())
+                afterwards ([name] (PresetPanel& p) { p.saveAs (name); });
+        }, [&] (juce::AlertWindow& w) { w.addTextEditor ("name", presets.isFactoryName (current) ? juce::String() : current); });
     }
 
     void saveAs (const juce::String& name)
     {
-        using Icon = juce::MessageBoxIconType;
         if (presets.isFactoryName (name))
-        {
-            juce::AlertWindow::showAsync (box (Icon::WarningIcon, "Save preset", "\"" + name + "\" is a factory preset name. Choose another name.").withButton ("OK"), nullptr);
-            return;
-        }
-        juce::Component::SafePointer<PresetPanel> safe (this);
-        auto write = [safe, name]
-        {
-            if (safe == nullptr) return;
-            if (! safe->presets.saveUser (name))
-                juce::AlertWindow::showAsync (safe->box (Icon::WarningIcon, "Save preset", "Could not write to " + safe->presets.folder().getFullPathName()).withButton ("OK"), nullptr);
-            safe->refresh();
-        };
-        if (! presets.userExists (name)) { write(); return; }
-        juce::AlertWindow::showAsync (box (Icon::QuestionIcon, "Save preset", "\"" + name + "\" already exists. Overwrite it?").withButton ("Overwrite").withButton ("Cancel"),
-                                      [write] (int r) { if (r == 1) write(); });
+            ask ("Save preset", "\"" + name + "\" is a factory preset name. Choose another name.", { "OK" });
+        else if (presets.userExists (name))
+            ask ("Save preset", "\"" + name + "\" already exists. Overwrite it?", { "Overwrite", "Cancel" }, [this, name] (int result, juce::AlertWindow&)
+            {
+                if (result == 1)
+                    afterwards ([name] (PresetPanel& p) { p.write (name); });
+            });
+        else
+            write (name);
+    }
+
+    void write (const juce::String& name)
+    {
+        if (! presets.saveUser (name))
+            ask ("Save preset", "Could not write to " + presets.folder().getFullPathName(), { "OK" });
+        refresh();
     }
 
     void remove()
     {
         const auto name = presets.currentName();
         if (name.isEmpty() || presets.isFactoryName (name) || ! presets.userExists (name)) return;
-        juce::Component::SafePointer<PresetPanel> safe (this);
-        juce::AlertWindow::showAsync (box (juce::MessageBoxIconType::QuestionIcon, "Delete preset",
-                                           "Delete \"" + name + "\"? The file is removed from " + presets.folder().getFullPathName() + ".")
-                                          .withButton ("Delete").withButton ("Cancel"),
-                                      [safe, name] (int r)
-                                      {
-                                          if (r != 1 || safe == nullptr) return;
-                                          safe->presets.deleteUser (name);
-                                          safe->refresh();
-                                      });
+        ask ("Delete preset", "Delete \"" + name + "\"? The file is removed from " + presets.folder().getFullPathName() + ".", { "Delete", "Cancel" },
+             [this, name] (int result, juce::AlertWindow&)
+             {
+                 if (result != 1) return;
+                 presets.deleteUser (name);
+                 refresh();
+             });
     }
 
+    juce::Component::SafePointer<juce::AlertWindow> open;
     PresetManager& presets;
     std::function<void (int)> load;
     juce::ListBox list { "Presets", this };

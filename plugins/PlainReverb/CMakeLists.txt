@@ -47,7 +47,11 @@ target_link_libraries(PlainReverb
 # DSP tests. --measure prints the figures behind them, --render writes listening examples
 add_executable(PlainReverbTests Tests/DspTests.cpp)
 target_link_libraries(PlainReverbTests PRIVATE reverb_dsp)
-add_test(NAME PlainReverbTests COMMAND PlainReverbTests)
+# The slow tests run as their own processes, side by side; the last entry runs every other test, so a new one is never left out
+add_test(NAME PlainReverbTestsLongest COMMAND PlainReverbTests Longest)
+add_test(NAME PlainReverbTestsFreeze COMMAND PlainReverbTests FreezeHolds FreezeLetsGo)
+add_test(NAME PlainReverbTestsLevels COMMAND PlainReverbTests Levels)
+add_test(NAME PlainReverbTestsRest COMMAND PlainReverbTests --except Longest FreezeHolds FreezeLetsGo Levels)
 
 # Offscreen screenshot tool for checking the editor layout (not built by default)
 juce_add_console_app(PlainReverbShot PRODUCT_NAME "PlainReverbShot")

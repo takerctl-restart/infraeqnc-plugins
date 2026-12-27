@@ -67,7 +67,8 @@ inline std::optional<float> valueFromText (juce::RangedAudioParameter& p, const 
     auto n = firstNumber (t);
     if (! n) return std::nullopt;
     double v = *n;
-    if (p.getCurrentValueAsText().trimEnd().endsWithChar ('%')) v /= 100.0;
+    // The label counts too: a percent parameter may show a word instead (Ducking at 0 shows "Off")
+    if (p.getLabel() == "%" || p.getCurrentValueAsText().trimEnd().endsWithChar ('%')) v /= 100.0;
     return (float) v;
 }
 

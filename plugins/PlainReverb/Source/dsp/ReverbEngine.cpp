@@ -164,11 +164,11 @@ void Engine::prepare(double sampleRate)
 
     for (int k = 0; k < kSteps; ++k)
         for (auto& r : diff[(size_t) k])
-            r.prepare((int) (longestStep[k] * 0.001 * kMaxScale * fs) + 4);
+            r.prepare((int) (longestStep[k] * 0.001 * kMaxScale * fs) + kChunk + 4);
     for (int c = 0; c < 2; ++c)
     {
         pre[c].prepare((int) (kMaxPre * fs) + 4);
-        early[c].prepare((int) (0.4 * fs) + 4);
+        early[c].prepare((int) (0.4 * fs) + kChunk + 4);
         presence[c].setPeak(kPresenceHz, 1.0, kPresenceDb, fs);
         for (int k = 0; k < 2; ++k)
             earlySmear[c][k].prepare((int) (kSmearMs[c][k] * 0.001 * fs) + 4);
@@ -247,6 +247,9 @@ void Engine::setType(Type t)
 
     // Early reflections: left and right input stand in front to either side, the two ears are apart like a
     // pair of microphones. Times count from the direct sound, which is not part of the reverb.
+    loopKey[0] = -1;
+    if (s.earlyShare == 0.0f || t == Type::room)
+        return; // none, or Room's own (placeHeadTaps)
     const double W = s.room[0], D = s.room[1], H = s.room[2];
     for (int in = 0; in < 2; ++in)
         for (int ear = 0; ear < 2; ++ear)
@@ -254,7 +257,8 @@ void Engine::setType(Type t)
             const double sx = W * (in == 0 ? 0.27 : 0.71), sy = D * 0.74, sz = H * 0.41;
             const double ex = W * 0.48 + (ear == 0 ? -0.045 : 0.045) * W, ey = D * 0.31, ez = H * 0.47;
             const double direct = std::sqrt((sx - ex) * (sx - ex) + (sy - ey) * (sy - ey) + (sz - ez) * (sz - ez));
-            std::vector<Tap> all;
+            std::array<Tap, 32> all {}; // this runs in the audio thread: no memory is asked for
+            size_t found = 0;
             for (int nx = -2; nx <= 2; ++nx)
                 for (int ny = -2; ny <= 2; ++ny)
                     for (int nz = -1; nz <= 1; ++nz)
@@ -265,9 +269,9 @@ void Engine::setType(Type t)
                         auto image = [](double pos, double len, int k) { return (k & 1) ? (k + 1) * len - pos : k * len + pos; };
                         const double dx = image(sx, W, nx) - ex, dy = image(sy, D, ny) - ey, dz = image(sz, H, nz) - ez;
                         const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-                        all.push_back({ (float) ((dist - direct) / 343.0 * 1000.0), (float) (std::pow(0.8, order) * direct / dist) });
+                        all[found++] = { (float) ((dist - direct) / 343.0 * 1000.0), (float) (std::pow(0.8, order) * direct / dist) };
                     }
-            std::sort(all.begin(), all.end(), [](const Tap& a, const Tap& b) { return a.ms < b.ms; });
+            std::sort(all.begin(), all.begin() + (std::ptrdiff_t) found, [](const Tap& a, const Tap& b) { return a.ms < b.ms; });
             double energy = 0;
             for (int i = 0; i < kTaps; ++i)
                 energy += all[(size_t) i].gain * all[(size_t) i].gain;
@@ -275,7 +279,6 @@ void Engine::setType(Type t)
                 taps[(size_t) in][(size_t) ear][(size_t) i] =
                     { all[(size_t) i].ms, (float) (all[(size_t) i].gain * std::sqrt(s.earlyShare / (2.0 * energy))) };
         }
-    loopKey[0] = -1;
 }
 
 void Engine::setLoop()
@@ -288,7 +291,6 @@ void Engine::setLoop()
 
     const double k2 = 2.0 * fs, live = 1.0 - freezeAmount;
     const double wl = prewarp(r.lowHz, fs), wh = prewarp(r.highHz, fs);
-    const double c1k = std::cos(2.0 * kPi * 1000.0 / fs);
     double meanG2 = 0;
     for (size_t i = 0; i < kLines; ++i)
     {
@@ -306,19 +308,15 @@ void Engine::setLoop()
         hb0[i] = (float) ((1.0 + nz) / dh);
         hb1[i] = (float) ((1.0 - nz) / dh);
         ha1[i] = (float) ((1.0 - np) / dh);
-        auto mag2 = [c1k](double b0, double b1, double a1) {
-            return (b0 * b0 + b1 * b1 + 2 * b0 * b1 * c1k) / (1 + a1 * a1 + 2 * a1 * c1k);
-        };
-        meanG2 += mag2(lb0[i], lb1[i], la1[i]) * mag2(hb0[i], hb1[i], ha1[i]) / kLines;
+        // The level is worked out as if nothing were frozen, so that Freeze does not touch it
+        const double at1k = -len * r.mid + shelfDb(len * (r.mid - r.low), 1000.0, r.lowHz, false) + shelfDb(len * (r.mid - r.high), 1000.0, r.highHz, true);
+        meanG2 += std::pow(10.0, at1k / 10.0) / kLines;
     }
     // The reverb of a steady sound is as loud as the sound itself, whatever the decay time: energy of all
-    // the trips is 1 / (1 - g^2), measured at 1 kHz. While frozen the level stays as it was.
-    if (freezeAmount == 0.0f || lateGain == 0.0f)
-    {
-        const TypeShape& s = shapeOf(type);
-        const double trips = meanG2 / std::max(1e-6, 1.0 - meanG2) + s.direct * s.direct;
-        lateGain = (float) std::sqrt((1.0 - s.earlyShare) / (2.0 * trips));
-    }
+    // the trips is 1 / (1 - g^2), measured at 1 kHz.
+    const TypeShape& s = shapeOf(type);
+    const double trips = meanG2 / std::max(1e-6, 1.0 - meanG2) + s.direct * s.direct;
+    lateTarget = std::sqrt((1.0 - s.earlyShare) / (2.0 * trips));
 }
 
 // Room's reflections for the size as it is now
@@ -432,7 +430,7 @@ void Engine::glide(int n)
     }
     const double k = snap ? 1.0 : 1.0 - std::exp(-n / (kGlide * fs));
     auto lin = [k](double& c, double t) { c = std::abs(t - c) < 1e-6 ? t : c + k * (t - c); };
-    auto log = [k](double& c, double t) { c = std::abs(t / c - 1.0) < 1e-5 ? t : c * std::pow(t / c, k); };
+    auto log = [this, k](double& c, double t) { c = snap || std::abs(t / c - 1.0) < 1e-5 ? t : c * std::pow(t / c, k); };
     log(cur.decay, std::clamp(target.decay, 0.05, 60.0));
     log(cur.lowRatio, std::clamp(target.lowRatio, 0.1, 4.0));
     log(cur.highRatio, std::clamp(target.highRatio, 0.05, 2.0));
@@ -447,7 +445,8 @@ void Engine::glide(int n)
     lin(cur.mix, std::clamp(target.mix, 0.0, 1.0));
 
     // Type: down in 20 ms, move everything, up again
-    if (target.type != type)
+    const bool held = target.freeze && ! snap; // a held sound keeps its place: type and size wait until it is let go
+    if (target.type != type && ! held)
     {
         typeFade = std::max(0.0f, typeFade - (float) (n / (0.02 * fs)));
         if (typeFade == 0.0f)
@@ -464,9 +463,12 @@ void Engine::glide(int n)
     cur.type = type;
 
     const double wanted = sizeScale(target.size), ks = 1.0 - std::exp(-n / (kSizeGlide * fs));
-    scale = std::abs(wanted - scale) < 1e-6 ? wanted : scale + ks * (wanted - scale);
-    if (! snap && target.type == type)
-        placeDiffuser(ks);
+    if (! held)
+    {
+        scale = std::abs(wanted - scale) < 1e-6 ? wanted : scale + ks * (wanted - scale);
+        if (! snap && target.type == type)
+            placeDiffuser(ks);
+    }
 
     const float fr = (float) (n / (0.05 * fs));
     freezeAmount = std::clamp(freezeAmount + (target.freeze ? fr : -fr), 0.0f, 1.0f);
@@ -484,10 +486,17 @@ void Engine::glide(int n)
     if (cur.rangeHighHz != highCutSet)
         highCut.set(highCutSet = cur.rangeHighHz, fs, false);
     setLoop();
+    // Held: the level stays as it was, whatever Decay is set to meanwhile; then it glides to the new one
+    if (snap || typeFade == 0.0f)
+        lateGain = (float) lateTarget;
+    else if (freezeAmount < 1.0f)
+        lateGain += (float) k * ((float) lateTarget - lateGain);
 }
 
 void Engine::process(float* left, float* right, int n)
 {
+    if (lineData.empty())
+        return; // not prepared yet
     while (n > 0)
     {
         const int m = std::min(n, kChunk);
@@ -513,19 +522,28 @@ void Engine::chunk(float* left, float* right, int n)
 
     // Into the reverb
     float in[2][kChunk], wet[2][kChunk];
-    const bool lowOn = cur.rangeLowHz > 20.5, highOn = cur.rangeHighHz < 19500.0;
+    const float lowTo = cur.rangeLowHz > 20.5 ? 1.0f : 0.0f, highTo = cur.rangeHighHz < 19500.0 ? 1.0f : 0.0f;
+    if (first)
+    {
+        lowOn = lowTo;
+        highOn = highTo;
+    }
+    const float onStep = (float) (1.0 / (0.02 * fs));
+    auto toward = [onStep](float& v, float to) { v = v < to ? std::min(to, v + onStep) : std::max(to, v - onStep); };
     const float preStep = (float) (1.0 / (0.05 * fs));
     for (int s = 0; s < n; ++s)
     {
+        toward(lowOn, lowTo);
+        toward(highOn, highTo);
         const bool fading = preFade < 1.0f;
         for (int c = 0; c < 2; ++c)
         {
             float x = (c == 0 ? left : right)[s];
             // The filters run even while they are off, so switching one in does not start it from nothing
             const float lo = lowCut.process(c, x);
-            x = lowOn ? lo : x;
+            x += lowOn * (lo - x);
             const float hi = highCut.process(c, x);
-            x = highOn ? hi : x;
+            x += highOn * (hi - x);
             pre[c].write(x);
             float y = pre[c].linear(preTo);
             if (fading)
@@ -537,7 +555,8 @@ void Engine::chunk(float* left, float* right, int n)
     }
 
     // Freeze shuts the door; after a change of type it opens again gently
-    const float gate = (1.0f - freezeAmount) * typeFade;
+    const float heard = typeFade * typeFade * (3.0f - 2.0f * typeFade); // no corners in the fade
+    const float gate = (1.0f - freezeAmount) * heard;
     if (first)
         gatePrev = gate;
     for (int c = 0; c < 2; ++c)
@@ -768,7 +787,7 @@ void Engine::chunk(float* left, float* right, int n)
                     q[s] = a - b;
                 }
             }
-    constexpr float norm = 0.17677670f; // 1 / sqrt(32)
+    constexpr float norm = 0.17677669f; // 1 / sqrt(32), rounded down: a held sound must never grow
     for (int i = 0; i < kLines; ++i)
     {
         const float* x = d[i & (kDiff - 1)];
@@ -789,7 +808,7 @@ void Engine::chunk(float* left, float* right, int n)
 
     // Out: width, ducking, mix
     const float dry = cur.mix >= 1.0 ? 0.0f : (float) std::cos(cur.mix * kPi / 2.0);
-    const float wetG = (float) std::sin(cur.mix * kPi / 2.0) * typeFade;
+    const float wetG = (float) std::sin(cur.mix * kPi / 2.0) * heard;
     const float width = (float) cur.width;
     if (first)
     {

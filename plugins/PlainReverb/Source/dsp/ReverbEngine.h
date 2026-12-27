@@ -142,6 +142,7 @@ private:
 
     Cut lowCut, highCut;
     double lowCutSet = -1, highCutSet = -1;
+    float lowOn = 0, highOn = 0; // each cut fades in and out over 20 ms at its end of the range
 
     Ring pre[2];
     double preFrom = 0, preTo = 0;
@@ -172,6 +173,7 @@ private:
     std::array<float, kLines> hb0 {}, hb1 {}, ha1 {}, hx {}, hy {};
     std::array<float, kLines / 2> rotCos {}, rotSin {};
     double loopKey[8] {};
+    double lateTarget = 0.0;
     float lateGain = 0.0f, lateGainPrev = 0.0f;
 
     float envIn = 0, envWet = 0, duckDb = 0, duckGain = 1;

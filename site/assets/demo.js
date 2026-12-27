@@ -155,12 +155,15 @@ function stop() {
   ui.update();
 }
 
+let loads = 0; // the last file asked for wins, whichever is decoded first
 async function loadFile(file) {
+  const mine = ++loads;
   ui.setStatus('loading', file.name);
   try {
     await ensureEngine();
     const data = await file.arrayBuffer();
     const decoded = await ctx.decodeAudioData(data);
+    if (mine !== loads) return;
     stop();
     buffer = decoded;
     loop = { start: 0, end: buffer.duration };
@@ -171,7 +174,7 @@ async function loadFile(file) {
     ui.update(); // ready; playback starts only when the visitor presses play
   } catch (err) {
     console.error(err);
-    ui.setStatus('error', file.name);
+    if (mine === loads) ui.setStatus('error', file.name);
   }
 }
 
@@ -223,9 +226,9 @@ fileInputs.forEach((input) => input.addEventListener('change', () => {
   input.value = ''; // so the same file can be chosen again
 }));
 $('.use-sample').addEventListener('click', async () => {
-  const url = new URL('sample.wav', import.meta.url);
-  const blob = await (await fetchOk(url)).blob();
-  loadFile(new File([blob], '見本：ギターのアルペジオ（モノラル）'));
+  const url = new URL('sample.wav', import.meta.url), name = '見本：ギターのアルペジオ（モノラル）';
+  try { loadFile(new File([await (await fetchOk(url)).blob()], name)); }
+  catch (err) { console.error(err); ui.setStatus('error', name); return; }
   if (manifest.sidechain && !keyBuffer) keyTrack?.useSample(); // the stand-in sidechain comes with it
 });
 
