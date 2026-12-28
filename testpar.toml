@@ -36,3 +36,7 @@ cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--vali
 [[test]]
 name = "pluginval-PlainReverb"
 cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/PlainReverb/PlainReverb_artefacts/Release/VST3/PlainReverb.vst3"]
+
+[[test]]
+name = "pluginval-PlainDelay"
+cmd = ["pluginval", "--strictness-level", "10", "--validate-in-process", "--validate", "{ROOT}/build/plugins/PlainDelay/PlainDelay_artefacts/Release/VST3/PlainDelay.vst3"]

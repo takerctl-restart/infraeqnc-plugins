@@ -21,6 +21,7 @@ build/plugins/ClearDrive/ClearDriveShot_artefacts/Release/ClearDriveShot.exe --p
 build/plugins/RelativeComp/RelativeCompShot_artefacts/Release/RelativeCompShot.exe <出力先> --parts tools/parts/relativecomp.json
 build/plugins/TuneSampler/TuneSamplerShot_artefacts/Release/TuneSamplerShot.exe <出力先> --parts tools/parts/tunesampler.json <ARIA の画面がある SFZ> <SoundFont> <音源のフォルダー>
 build/plugins/PlainReverb/PlainReverbShot_artefacts/Release/PlainReverbShot.exe <出力先> --parts tools/parts/plainreverb.json <鳴らす WAV> <秒数>
+build/plugins/PlainDelay/PlainDelayShot_artefacts/Release/PlainDelayShot.exe <出力先> --parts tools/parts/plaindelay.json <鳴らす WAV> <秒数>
 ```
 
 SpacePan の最後の数字は Path の種類で、0 が Free、1 が Circle、2 が Line です。対応表は Line で作り、Circle のときだけ出る部品には、その旨を書いてあります。
