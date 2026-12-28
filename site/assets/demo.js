@@ -133,6 +133,7 @@ function startAt(offset) {
   startedAt = when;
   startOffset = offset;
   playing = true;
+  send({ type: 'playing', on: true });
 }
 function stopSource() {
   if (source) { source.stop(); source.disconnect(); source = null; }
@@ -153,6 +154,7 @@ function stop() {
   startOffset = position();
   stopSource();
   playing = false;
+  send({ type: 'playing', on: false });
   ui.update();
 }
 

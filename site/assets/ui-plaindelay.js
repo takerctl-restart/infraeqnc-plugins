@@ -45,13 +45,13 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 // delay::noteSeconds and DelayProcessor::params: the two times in seconds. Checked by wasm/equiv/delay-times.mjs
 const quarters = (name) => (4 / Number(name.match(/\/(\d+)/)[1])) * (name.endsWith('T') ? 2 / 3 : name.endsWith('D') ? 1.5 : 1);
+function noteSeconds(name, bpm) {
+  let s = (quarters(name) * 60) / Math.max(1, bpm);
+  while (s > MAX_SECONDS) s /= 2;
+  return s;
+}
 export function delayTimes(p, notes) {
-  const time = (ms, note) => {
-    if (p.sync < 0.5) return ms / 1000;
-    let s = (quarters(notes[Math.round(note)]) * 60) / Math.max(1, p.bpm);
-    while (s > MAX_SECONDS) s /= 2;
-    return s;
-  };
+  const time = (ms, note) => (p.sync < 0.5 ? ms / 1000 : noteSeconds(notes[Math.round(note)], p.bpm));
   const l = time(p.timeL, p.noteL);
   return [l, p.link > 0.5 ? l : time(p.timeR, p.noteR)];
 }
@@ -336,7 +336,7 @@ export function mount(api) {
     } else {
       const seconds = Math.max(0.001, down.seconds + (span * (x - down.at[0])) / PW);
       if (shape.beats) {
-        const off = notes.map((n) => Math.abs(quarters(n) * shape.beat - seconds));
+        const off = notes.map((n) => Math.abs(noteSeconds(n, shape.p.bpm) - seconds));
         set(idOf(grab), off.indexOf(Math.min(...off)));
       } else set(idOf(grab), Math.round(seconds * 1000));
     }
@@ -384,7 +384,10 @@ export function mount(api) {
     return x > xl && x < xh ? 'both' : null;
   }
   const setBarHover = (item) => { barHover = item; bar.style.cursor = item ? 'ew-resize' : 'default'; };
-  bar.addEventListener('contextmenu', (e) => { const ids = barIds(barHit(e)); if (ids.length) api.valueEntry(e, indexOf[ids[0]], sync); });
+  bar.addEventListener('contextmenu', (e) => { 
+    const ids = barIds(barHit(e)), x = local(e, barCanvas, BW, BH)[0]; // between the ends, the nearer one
+    if (ids.length) api.valueEntry(e, indexOf[Math.abs(x - BX(v('rangeLow'))) < Math.abs(x - BX(v('rangeHigh'))) ? ids[0] : ids.at(-1)], sync);
+  });
   bar.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     barGrab = barHit(e);

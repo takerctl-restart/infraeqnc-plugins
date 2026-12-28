@@ -121,6 +121,28 @@ int main()
         check(near(r.get(ParamId::timeL), 375.0, 0.001), "Sync turned off during a drag leaves the milliseconds alone");
     }
     {
+        std::printf("Typed values\n");
+        Rig r;
+        auto type = [&](const char* id, const char* words) {
+            for (auto* c : r.editor.getChildren())
+                if (auto* s = dynamic_cast<ix::Slider*>(c); s != nullptr && s->param == r.proc.state.getParameter(id))
+                    return s->getValueFromText(words);
+            return -1.0;
+        };
+        check(near(type(ParamId::mix, "50"), 0.5, 0.001) && near(type(ParamId::feedback, "110 %"), 1.1, 0.001), "50 under Mix is 50 %, 110 % under Feedback is 110 %");
+        check(near(type(ParamId::mix, "what"), r.get(ParamId::mix), 0.001), "words that name no value change nothing");
+        auto host = [&](const char* id, const char* words) { auto* p = r.proc.state.getParameter(id); return p->convertFrom0to1(p->getValueForText(words)); };
+        check(near(host(ParamId::mix, "50 %"), 0.5, 0.01) && near(host(ParamId::ducking, "40"), 0.4, 0.01) && near(host(ParamId::rangeHigh, "8.0 kHz"), 8000.0, 0.01),
+              "a host's own field reads what it shows: 50 %, 8.0 kHz");
+        r.set(ParamId::noteL, (float) note("1/1"));
+        r.proc.bpm.store(1.0e9);
+        r.view.advance(10.0);
+        r.view.createComponentSnapshot(r.view.getLocalBounds());
+        r.view.setSize(74, 330);
+        r.view.createComponentSnapshot(r.view.getLocalBounds());
+        check(true, "an absurd tempo and a picture without width are drawn");
+    }
+    {
         std::printf("Range\n");
         Rig r;
         auto x = [](double hz) { return 74.0f + 520.0f * (float) (std::log2(hz / 20.0) / std::log2(1000.0)); };

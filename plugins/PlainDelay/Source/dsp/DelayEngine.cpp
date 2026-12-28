@@ -59,7 +59,7 @@ void Engine::Filter::set(double hz, double fs)
 
 void Engine::prepare(double sampleRate)
 {
-    fs = sampleRate;
+    fs = std::max(8000.0, sampleRate);
     for (int c = 0; c < 2; ++c)
     {
         sides[c].line.prepare((int) ((kMaxSeconds + 2.0 * (kWowSeconds + kFlutterSeconds)) * fs) + 8);
@@ -166,6 +166,8 @@ void Engine::chunk(float* left, float* right, int n)
         lowOn = lowTo;
         highOn = highTo;
         cur = p;
+        cur.rangeLowHz = lowHz;
+        cur.rangeHighHz = highHz;
         for (auto& s : sides)
             s.tapeTop.set(kTapeTopHz, fs);
         for (int c = 0; c < 2; ++c)
@@ -186,6 +188,10 @@ void Engine::chunk(float* left, float* right, int n)
     const float smearTo = (float) std::clamp(p.smear, 0.0, 1.0);
     if (first || (smearNow < 1.0e-4f && smearTo == 0.0f))
         smearNow = smearTo;
+    if (smearNow == 0.0f) // what was in the blur must not come back when it is next turned up
+        for (auto& s : sides)
+            for (auto& l : s.smear)
+                l.valid = 0;
     const float smearPull = (float) (1.0 - std::exp(-1.0 / (0.05 * fs)));
     smooth(drive, std::pow(10.0, 0.6 * std::clamp(p.drive, 0.0, 1.0))); // up to 12 dB into the tape
 

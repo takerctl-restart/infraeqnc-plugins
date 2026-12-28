@@ -135,7 +135,7 @@ void DelayView::drawGrid(juce::Graphics& g) const
     const int mains = sync || std::abs(lead - 2.0) < 0.01 ? 4 : 5;
     const double unit = sync ? 60.0 / bpm : 1.0, step = gridSpan / mains;
     g.setFont(juce::FontOptions(11.5f));
-    for (int i = 0;; ++i)
+    for (int i = 0; i < 1000; ++i)
     {
         const double value = step * i / 4.0;
         const float x = xOf(value * unit);
@@ -360,7 +360,7 @@ void DelayView::mouseDrag(const juce::MouseEvent& e)
         {
             int best = 0;
             for (int n = 1; n < (int) std::size(kNotes); ++n)
-                if (std::abs(kNotes[n].quarters * 60.0 / bpm - seconds) < std::abs(kNotes[best].quarters * 60.0 / bpm - seconds))
+                if (std::abs(delay::noteSeconds(n, bpm) - seconds) < std::abs(delay::noteSeconds(best, bpm) - seconds) - 1.0e-9)
                     best = n;
             setParam(held, best);
         }
@@ -488,8 +488,9 @@ void RangeBar::mouseDown(const juce::MouseEvent& e)
     const auto hit = hitTest(e.position);
     if (e.mods.isPopupMenu())
     {
-        const auto ps = paramsFor(hit);
-        ix::openOnRightClick(*this, ps.empty() ? nullptr : ps.front(), e);
+        const auto ps = paramsFor(hit); // between the ends, the nearer one
+        const bool nearLow = std::abs(e.position.x - xOf(low())) < std::abs(e.position.x - xOf(high()));
+        ix::openOnRightClick(*this, ps.empty() ? nullptr : nearLow ? ps.front() : ps.back(), e);
         return;
     }
     grab = hit;

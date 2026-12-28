@@ -3,6 +3,9 @@
 // so switching A/B never shifts the timing. "Level match" turns the louder of the two down to the
 // loudness of the quieter one (never up, so nothing can clip), so the comparison is not decided by volume.
 
+// A file may hold broken samples (NaN, infinity); one of them would silence the page for good
+const sound = (v) => (Math.abs(v) < 1e4 ? v : 0);
+
 class PluginDemoProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -31,6 +34,8 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     this.eWet = 0; this.eDry = 0;
     this.eCoeff = Math.exp(-1 / (1.5 * sampleRate));
     this.wetGain = 1; this.dryGain = 1;
+    this.stoppedFor = -1;                           // samples since the visitor pressed stop, -1 while playing
+    this.tail = 1;
     this.sinceMeter = 0;
     this.scope = new Float32Array(2 * 2048);       // what is heard, interleaved L R, for the vectorscope
     this.scopePos = 0;
@@ -45,6 +50,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
       if (m.type === 'param') this.x.plug_set(m.index, m.value);
       else if (m.type === 'bypass') this.bypass = m.on;
       else if (m.type === 'match') this.match = m.on;
+      else if (m.type === 'playing') this.stoppedFor = m.on ? -1 : 0;
     };
   }
 
@@ -64,8 +70,8 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     const mask = this.dry[0].length - 1;
     for (let i = 0; i < n; i++) {
       const k = (this.dryPos + i) & mask;
-      this.dry[0][k] = inL ? inL[i] : 0;
-      this.dry[1][k] = inL ? inR[i] : 0;
+      this.dry[0][k] = inL ? sound(inL[i]) : 0;
+      this.dry[1][k] = inL ? sound(inR[i]) : 0;
     }
   }
 
@@ -78,7 +84,8 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     const inL = input[0], inR = input[1] ?? input[0];
 
     const bL = this.view(0, n), bR = this.view(1, n);
-    if (inL) { bL.set(inL); bR.set(inR); } else { bL.fill(0); bR.fill(0); }
+    if (inL) for (let i = 0; i < n; i++) { bL[i] = sound(inL[i]); bR[i] = sound(inR[i]); }
+    else { bL.fill(0); bR.fill(0); }
     if (this.tap) for (let i = 0; i < n && this.tap.n < this.tap.data.length; i++) {
       if (this.tap.stereo) { this.tap.data[this.tap.n++] = bL[i]; this.tap.data[this.tap.n++] = bR[i]; }
       else this.tap.data[this.tap.n++] = 0.5 * (bL[i] + bR[i]);
@@ -108,6 +115,15 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     let sounds = 0;
     for (let i = 0; i < n; i++) { const d = this.dry[0][(this.dryPos + i - this.latency) & mask], e = this.dry[1][(this.dryPos + i - this.latency) & mask]; sounds += d * d + e * e; }
     const listen = sounds / (2 * n) > 1e-7; // -70 dB
+
+    // A plugin that can be reset may sound for ever after stop (PlainDelay past 100 %): its tail fades from the 4th to the 6th second
+    if (this.x.plug_reset && this.stoppedFor >= 0) {
+      this.stoppedFor += n;
+      const tail = Math.min(1, Math.max(0, 3 - this.stoppedFor / (2 * sampleRate)));
+      if (tail === 0 && this.tail > 0) this.x.plug_reset();
+      this.tail = tail;
+    } else this.tail = 1;
+    if (this.tail < 1) for (let i = 0; i < n; i++) { wL[i] *= this.tail; wR[i] *= this.tail; }
 
     for (let i = 0; i < n; i++) {
       // latency-aligned dry

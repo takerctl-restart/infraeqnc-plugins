@@ -164,6 +164,14 @@ public:
     using juce::Slider::Slider;
     juce::RangedAudioParameter* param = nullptr;   // set by the owner; nullptr = no typing
 
+    // The text under the knob takes the same words as the field: "50" in a percent is 50 %, "8 kHz" is 8000
+    double getValueFromText (const juce::String& text) override
+    {
+        if (param == nullptr) return juce::Slider::getValueFromText (text);
+        const auto v = valueFromText (*param, text);
+        return v ? (double) *v : getValue();
+    }
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         rightClick = e.mods.isPopupMenu();

@@ -321,6 +321,20 @@ void therest()
     const auto blurred = run(p, click(1));
     check(peak(blurred.l, 0.2, 0.4) < 0.5f && rmsDb(blurred.l, 0.25, 0.5) > -45, fmt("smear spreads a click: peak %.2f", peak(blurred.l, 0.2, 0.4)));
 
+    {
+        // Loud with full smear, then smear off and silence; turned up again two seconds later there is nothing in it
+        auto q = plain();
+        q.feedback = 0;
+        q.smear = 1;
+        auto z = noise(1, 0.2f);
+        z.l.resize((size_t) (4 * kFs));
+        z.r.resize((size_t) (4 * kFs));
+        z = run(q, z, kFs, [](Params& c, double s) { c.smear = s < 0.9 || s > 3 ? 1.0 : 0.0; });
+        check(peak(z.l, 3, 4) < 1.0e-6f, "smear turned off and on again brings nothing old back");
+        q.rangeLowHz = -5;
+        q.rangeHighHz = 0;
+        check(finite(run(q, noise(1, 0.2f))), "a range out of bounds does no harm");
+    }
     p.character = Character::tape;
     Engine e;
     e.setParams(p);

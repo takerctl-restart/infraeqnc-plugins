@@ -47,6 +47,8 @@ PLUG_EXPORT ("plug_init") void plug_init (double sampleRate)
     engine.prepare (sampleRate);
 }
 
+// The demo calls this after stopping: with Feedback past 100 % the repeats would go on for ever
+PLUG_EXPORT ("plug_reset") void plug_reset() { engine.reset(); }
 PLUG_EXPORT ("plug_buffer") float* plug_buffer (int ch) { return buf[ch & 3]; }
 PLUG_EXPORT ("plug_max_block") int plug_max_block() { return kMaxBlock; }
 PLUG_EXPORT ("plug_latency") int plug_latency() { return 0; }
