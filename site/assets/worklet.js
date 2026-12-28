@@ -34,7 +34,8 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     this.sinceMeter = 0;
     this.scope = new Float32Array(2 * 2048);       // what is heard, interleaved L R, for the vectorscope
     this.scopePos = 0;
-    this.tap = tapInput ? { data: new Float32Array(8192), n: 0 } : null; // everything that came in since the last message, mono
+    // Everything that came in since the last message: mono, or with tapInput 2 both sides interleaved
+    this.tap = tapInput ? { data: new Float32Array(16384), n: 0, stereo: tapInput === 2 } : null;
     if (sidechain) {                                // mono, for a spectrum analyser: input before processing, key, plugin output
       this.anSelf = new Float32Array(4096); this.anKey = new Float32Array(4096); this.anOut = new Float32Array(4096); this.anPos = 0;
     }
@@ -78,7 +79,10 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
 
     const bL = this.view(0, n), bR = this.view(1, n);
     if (inL) { bL.set(inL); bR.set(inR); } else { bL.fill(0); bR.fill(0); }
-    if (this.tap) for (let i = 0; i < n && this.tap.n < this.tap.data.length; i++) this.tap.data[this.tap.n++] = 0.5 * (bL[i] + bR[i]);
+    if (this.tap) for (let i = 0; i < n && this.tap.n < this.tap.data.length; i++) {
+      if (this.tap.stereo) { this.tap.data[this.tap.n++] = bL[i]; this.tap.data[this.tap.n++] = bR[i]; }
+      else this.tap.data[this.tap.n++] = 0.5 * (bL[i] + bR[i]);
+    }
     if (this.sidechain) {
       const key = inputs[1] ?? [];
       const kL = this.view(4, n), kR = this.view(5, n);

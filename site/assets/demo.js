@@ -29,6 +29,7 @@ function signed(v, decimals) {
   return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(decimals);
 }
 function format(p, v) {
+  if (p.type === 'choice') return String(p.options[Math.round(v)]);
   switch (p.unit) {
     case 'pct': return p.zeroOff && v < 0.005 ? 'Off' : `${Math.round(v * 100)} %`;
     case 'hz': return v >= 1000 ? `${(v / 1000).toFixed(2)} kHz` : `${Math.round(v)} Hz`;
@@ -85,7 +86,7 @@ function ensureEngine() {
     node = new AudioWorkletNode(ctx, 'plugin-demo', {
       numberOfInputs: manifest.sidechain ? 2 : 1, numberOfOutputs: 1, outputChannelCount: [2],
       channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-      processorOptions: { wasm, defaults: values.slice(), meterCount: manifest.meterCount ?? 4, sidechain: !!manifest.sidechain, tapInput: !!manifest.tapInput },
+      processorOptions: { wasm, defaults: values.slice(), meterCount: manifest.meterCount ?? 4, sidechain: !!manifest.sidechain, tapInput: manifest.tapInput ?? false },
     });
     node.port.onmessage = (e) => {
       if (e.data.type !== 'meters') return;
@@ -493,7 +494,8 @@ entry.addEventListener('blur', () => closeEntry(false));
 // Shared controls for every parameter-driven element: drag, wheel, keys, double-click reset.
 function bindControl(el, i, { dragPx, axis, render, absolute }) {
   const p = params[i];
-  const setNorm = (n) => { values[i] = fromNorm(p, n); sendParam(i); render(); };
+  const steps = p.type === 'choice' ? 1 / (p.max - p.min) : 0; // a choice moves by whole ones
+  const setNorm = (n) => { values[i] = steps ? Math.round(fromNorm(p, n)) : fromNorm(p, n); sendParam(i); render(); };
   let drag = null;
   el.addEventListener('contextmenu', (e) => openValueEntry(e, i, render));
   el.addEventListener('pointerdown', (e) => {
@@ -513,10 +515,10 @@ function bindControl(el, i, { dragPx, axis, render, absolute }) {
   el.addEventListener('dblclick', () => { values[i] = p.default; sendParam(i); render(); });
   el.addEventListener('wheel', (e) => {
     e.preventDefault();
-    setNorm(toNorm(p, values[i]) - Math.sign(e.deltaY) * (e.shiftKey ? 0.005 : 0.02));
+    setNorm(toNorm(p, values[i]) - Math.sign(e.deltaY) * (steps || (e.shiftKey ? 0.005 : 0.02)));
   }, { passive: false });
   el.addEventListener('keydown', (e) => {
-    const step = e.shiftKey ? 0.002 : 0.01;
+    const step = steps || (e.shiftKey ? 0.002 : 0.01);
     const k = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 0.1, PageDown: -0.1 }[e.key];
     if (k) { e.preventDefault(); setNorm(toNorm(p, values[i]) + k); }
     else if (e.key === 'Home') { e.preventDefault(); setNorm(0); }

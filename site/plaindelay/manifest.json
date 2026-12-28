@@ -1,0 +1,218 @@
+{
+  "name": "PlainDelay",
+  "wasm": "plaindelay.wasm",
+  "ui": "../assets/ui-plaindelay.js",
+  "meterCount": 1,
+  "tapInput": 2,
+  "params": [
+    {
+      "id": "routing",
+      "name": "Routing",
+      "type": "choice",
+      "options": [
+        "Stereo",
+        "Ping-Pong"
+      ],
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "character",
+      "name": "Character",
+      "type": "choice",
+      "options": [
+        "Clean",
+        "Tape"
+      ],
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
+      "id": "timeL",
+      "name": "Time L",
+      "min": 1,
+      "max": 3000,
+      "centre": 300,
+      "default": 375,
+      "unit": "ms0",
+      "tip": "左側で繰り返すまでの時間です。Link が入っているときは、左右ともこの時間になります"
+    },
+    {
+      "id": "timeR",
+      "name": "Time R",
+      "min": 1,
+      "max": 3000,
+      "centre": 300,
+      "default": 250,
+      "unit": "ms0",
+      "tip": "右側で繰り返すまでの時間です。Link を切ったときに使われます"
+    },
+    {
+      "id": "noteL",
+      "name": "Time L",
+      "type": "choice",
+      "options": [
+        "1/64",
+        "1/32T",
+        "1/32",
+        "1/16T",
+        "1/32D",
+        "1/16",
+        "1/8T",
+        "1/16D",
+        "1/8",
+        "1/4T",
+        "1/8D",
+        "1/4",
+        "1/2T",
+        "1/4D",
+        "1/2",
+        "1/2D",
+        "1/1"
+      ],
+      "min": 0,
+      "max": 16,
+      "default": 10,
+      "tip": "左側で繰り返すまでの時間です。Link が入っているときは、左右ともこの時間になります"
+    },
+    {
+      "id": "noteR",
+      "name": "Time R",
+      "type": "choice",
+      "options": [
+        "1/64",
+        "1/32T",
+        "1/32",
+        "1/16T",
+        "1/32D",
+        "1/16",
+        "1/8T",
+        "1/16D",
+        "1/8",
+        "1/4T",
+        "1/8D",
+        "1/4",
+        "1/2T",
+        "1/4D",
+        "1/2",
+        "1/2D",
+        "1/1"
+      ],
+      "min": 0,
+      "max": 16,
+      "default": 8,
+      "tip": "右側で繰り返すまでの時間です。Link を切ったときに使われます"
+    },
+    {
+      "id": "link",
+      "name": "Link",
+      "type": "bool",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "tip": "右の時間を左にそろえます"
+    },
+    {
+      "id": "sync",
+      "name": "Sync",
+      "type": "bool",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "tip": "時間を曲のテンポに合わせます。テンポが変わっても拍からずれません"
+    },
+    {
+      "id": "feedback",
+      "name": "Feedback",
+      "min": 0,
+      "max": 1.2,
+      "default": 0.45,
+      "unit": "pct",
+      "tip": "次の繰り返しに残る音の大きさです。100 % を超えると、膨らみ続けます"
+    },
+    {
+      "id": "smear",
+      "name": "Smear",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "unit": "pct",
+      "tip": "繰り返すたびに音をにじませて、響きに近づけます"
+    },
+    {
+      "id": "drive",
+      "name": "Drive",
+      "min": 0,
+      "max": 1,
+      "default": 0.35,
+      "unit": "pct",
+      "tip": "テープに強く録ったときの歪みです。Tape のときに効きます"
+    },
+    {
+      "id": "wobble",
+      "name": "Wobble",
+      "min": 0,
+      "max": 1,
+      "default": 0.3,
+      "unit": "pct",
+      "tip": "テープの回転むらによる音程の揺れです。Tape のときに効きます"
+    },
+    {
+      "id": "rangeLow",
+      "name": "Low Range",
+      "min": 20,
+      "max": 10000,
+      "centre": 450,
+      "default": 100,
+      "unit": "hz1",
+      "tip": "繰り返しに残す音の範囲です。狭めるほど、繰り返すたびに音が細くなって奥へ下がります"
+    },
+    {
+      "id": "rangeHigh",
+      "name": "High Range",
+      "min": 40,
+      "max": 20000,
+      "centre": 900,
+      "default": 8000,
+      "unit": "hz1",
+      "tip": "繰り返しに残す音の範囲です。狭めるほど、繰り返すたびに音が細くなって奥へ下がります"
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "min": 0,
+      "max": 1,
+      "default": 1,
+      "unit": "pct",
+      "tip": "繰り返す音の左右の広がりです。0 % で真ん中に集まります"
+    },
+    {
+      "id": "ducking",
+      "name": "Ducking",
+      "min": 0,
+      "max": 1,
+      "zeroOff": true,
+      "default": 0,
+      "unit": "pct",
+      "tip": "音が鳴っている間だけ繰り返しを下げます。深く掛けても元の音が埋もれません"
+    },
+    {
+      "id": "mix",
+      "name": "Mix",
+      "min": 0,
+      "max": 1,
+      "default": 0.3,
+      "unit": "pct",
+      "tip": "元の音と繰り返しの割合です。センドで使うときは 100 % にします"
+    },
+    {
+      "id": "bpm",
+      "name": "Tempo",
+      "min": 20,
+      "max": 300,
+      "default": 120
+    }
+  ]
+}

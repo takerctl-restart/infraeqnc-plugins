@@ -245,6 +245,38 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 .lamp-dot { width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid #55585e; border-radius: 50%; background: var(--ix-display); }
 .pr-freeze[aria-pressed="true"] .lamp-dot { background: radial-gradient(circle, var(--ix-lamp-on) 0 3.6px, var(--ix-display) 4.1px); }
 
+/* PlainDelay (site/assets/ui-plaindelay.js): the same frame, with a bar for the range */
+.pd .cd-view { aspect-ratio: 600 / 330; min-height: 0; }
+@media (min-width: 761px) { .pd .cd-body { grid-template-columns: minmax(0, 600px) minmax(200px, 1fr); } }
+.pd-switches { display: flex; flex-wrap: wrap; gap: 0 72px; }
+.pd-switches > div { display: flex; gap: 12px; }
+.pd-switches .lamp { min-width: 78px; }
+.pd .knob[hidden] { display: none; }
+.pd .dial { width: 48px; }
+.pd .big .dial { width: 72px; }
+.pd .big .knob-label { color: var(--ix-text); font-size: 14px; }
+.pd-knobs { position: relative; height: 116px; }
+.pd-knobs .knob { position: absolute; top: 28px; width: 76px; margin-left: -38px; }
+.pd-knobs .knob.big { top: 6px; }
+.pd-knobs .at-l { left: 8%; }
+.pd-knobs .at-r { left: 24.7%; }
+.pd-knobs .at-f { left: 53.7%; }
+.pd-knobs .at-smear { left: 68%; }
+.pd-knobs .at-drive { left: 80.7%; }
+.pd-knobs .at-wobble { left: 93.3%; }
+.pd-ties { position: absolute; left: 33.5%; top: 32px; display: grid; gap: 4px; }
+.pd-range { position: relative; aspect-ratio: 600 / 52; touch-action: none; }
+.pd-range canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pd-range:focus-visible { outline: 1px solid var(--ix-rim); }
+@media (max-width: 760px) { /* too narrow for one row */
+  .pd-knobs { height: auto; display: flex; flex-wrap: wrap; gap: 12px 8px; align-items: end; }
+  .pd-knobs .knob, .pd-ties { position: static; margin: 0; }
+}
+/* the song's tempo, which a DAW would tell the plugin */
+.tempo { margin: 0; font-size: 14px; color: var(--dim); }
+.tempo label { color: var(--text); }
+.tempo input { width: 64px; margin: 0 4px; padding: 3px 6px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 2px; background: var(--control); color: var(--text); font: inherit; }
+
 /* FineTune (site/assets/ui-finetune.js) */
 .ft { display: grid; gap: 10px; }
 .ft .ix-head { margin-bottom: -10px; }

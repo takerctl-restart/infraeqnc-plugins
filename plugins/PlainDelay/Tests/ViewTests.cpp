@@ -70,9 +70,9 @@ int main()
         for (int i = 1; i < (int) std::size(kNotes); ++i)
             rising = rising && kNotes[i].quarters > kNotes[i - 1].quarters;
         check(rising, "the notes go from short to long");
-        check(near(DelayProcessor::noteSeconds(note("1/8D"), 120.0), 0.375, 0.001), "a dotted eighth at 120 bpm is 375 ms");
-        check(near(DelayProcessor::noteSeconds(note("1/4T"), 90.0), 0.4444, 0.001), "a quarter triplet at 90 bpm is 444 ms");
-        check(near(DelayProcessor::noteSeconds(note("1/1"), 40.0), 3.0, 0.001), "a whole note at 40 bpm does not fit: half of it");
+        check(near(delay::noteSeconds(note("1/8D"), 120.0), 0.375, 0.001), "a dotted eighth at 120 bpm is 375 ms");
+        check(near(delay::noteSeconds(note("1/4T"), 90.0), 0.4444, 0.001), "a quarter triplet at 90 bpm is 444 ms");
+        check(near(delay::noteSeconds(note("1/1"), 40.0), 3.0, 0.001), "a whole note at 40 bpm does not fit: half of it");
         Rig r;
         check(r.proc.params(120.0).timeR == r.proc.params(120.0).timeL, "linked, the right side takes the left side's time");
         r.set(ParamId::link, 0.0f);

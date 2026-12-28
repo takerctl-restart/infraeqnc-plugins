@@ -108,14 +108,6 @@ double DelayProcessor::getTailLengthSeconds() const
     return juce::jmax(p.timeL, p.timeR) * (repeats + 1.0) + 0.2;
 }
 
-double DelayProcessor::noteSeconds(int note, double tempo)
-{
-    double s = kNotes[juce::jlimit(0, (int) std::size(kNotes) - 1, note)].quarters * 60.0 / juce::jmax(1.0, tempo);
-    while (s > delay::kMaxSeconds)
-        s *= 0.5;
-    return s;
-}
-
 delay::Params DelayProcessor::params(double tempo) const
 {
     delay::Params p;
@@ -123,7 +115,7 @@ delay::Params DelayProcessor::params(double tempo) const
     p.character = value(ParamId::character) > 0.5f ? delay::Character::tape : delay::Character::clean;
     const bool sync = value(ParamId::sync) > 0.5f;
     auto time = [&](const char* free, const char* note) {
-        return sync ? noteSeconds(juce::roundToInt(value(note)), tempo) : value(free) * 0.001;
+        return sync ? delay::noteSeconds(juce::roundToInt(value(note)), tempo) : value(free) * 0.001;
     };
     p.timeL = time(ParamId::timeL, ParamId::noteL);
     p.timeR = value(ParamId::link) > 0.5f ? p.timeL : time(ParamId::timeR, ParamId::noteR);
