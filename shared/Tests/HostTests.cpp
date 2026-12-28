@@ -6,6 +6,7 @@
 //  - the text a host shows for a value names the same value when it is typed back ("50 %", "8.0 kHz", "Off"),
 //  - empty or broken saved state is refused without a crash, leaving the parameters valid and the output finite.
 // pluginval checks the general rules of the format; these are the promises of these plugins.
+#include "infraeqnc/ValueEntry.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <cstdio>
 #include <memory>
@@ -132,8 +133,16 @@ void testText()
             const auto shown = prm->getText (at, 64);
             const float back = prm->getValueForText (shown);
             const auto again = prm->getText (back, 64);
-            if (shown == again || std::abs (back - at) < 0.03f) continue;
-            if (wrong++ < 400) all << "\n         " << prm->getName (40) << ": " << shown << " -> " << again;
+            // The same words in the editor's own fields; a switched-off filter's "Off" is its default there
+            bool field = true;
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (prm); ranged != nullptr && ! shown.equalsIgnoreCase ("off"))
+            {
+                const auto v = ix::valueFromText (*ranged, shown);
+                const float to = v ? ranged->convertTo0to1 (ranged->getNormalisableRange().snapToLegalValue (*v)) : -1.0f;
+                field = std::abs (to - at) < 0.03f || (v && prm->getText (to, 64) == shown);
+            }
+            if (field && (shown == again || std::abs (back - at) < 0.03f)) continue;
+            if (wrong++ < 400) all << "\n         " << prm->getName (40) << ": " << shown << " -> " << (field ? again : juce::String ("something else in the editor"));
             break; // one example per parameter
         }
     check (wrong == 0, juce::String::formatted ("text typed back names the same value, %d parameters do not", wrong) + all);

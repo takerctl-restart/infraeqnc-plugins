@@ -63,7 +63,11 @@ inline std::optional<float> valueFromText (juce::RangedAudioParameter& p, const 
         return std::nullopt;
     }
     if (const auto& r = p.getNormalisableRange(); r.start == -1.0f && r.end == 1.0f && t.isNotEmpty()) // a pan: "L30", "C", "R30", "-30"
-        return t.containsAnyOf ("0123456789") || t.startsWithIgnoreCase ("C") ? std::optional<float> (typedPan (t)) : std::nullopt;
+    {
+        if (t.startsWithIgnoreCase ("C")) return 0.0f;
+        const auto n = (t.startsWithIgnoreCase ("L") || t.startsWithIgnoreCase ("R") ? t.substring (1) : t).trim();
+        return n.trimCharactersAtStart ("+-.").substring (0, 1).containsAnyOf ("0123456789") ? std::optional<float> (typedPan (t)) : std::nullopt;
+    }
     if (t.containsIgnoreCase ("off"))
         return p.convertFrom0to1 (p.getDefaultValue());
     if (t.containsIgnoreCase ("full"))
