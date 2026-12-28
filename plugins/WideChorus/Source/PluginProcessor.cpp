@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 namespace
@@ -15,9 +16,9 @@ juce::NormalisableRange<float> skewed (float lo, float hi, float centre)
     return r;
 }
 
-Attr withText (std::function<juce::String (float)> f)
+Attr withText (std::function<juce::String (float)> f, std::function<float (const juce::String&)> read = ix::typedNumber)
 {
-    return Attr().withStringFromValueFunction ([f] (float v, int) { return f (v); });
+    return Attr().withStringFromValueFunction ([f] (float v, int) { return f (v); }).withValueFromStringFunction (read);
 }
 
 juce::String hzText (float v)
@@ -35,7 +36,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WideChorusProcessor::createL
 
     ps.push_back (std::make_unique<APB> (juce::ParameterID { "wideOn", 1 }, "Wide On", d.wideOn));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "width", 1 }, "Width",
-                                         juce::NormalisableRange<float> (0.0f, 1.0f), d.width, withText (pctText)));
+                                         juce::NormalisableRange<float> (0.0f, 1.0f), d.width, withText (pctText, ix::typedPercent)));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "monoBelow", 1 }, "Mono Below",
                                          skewed (20.0f, 3000.0f, 300.0f), d.monoBelowHz, withText (hzText)));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "sideTone", 1 }, "Side Tone",
@@ -46,11 +47,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WideChorusProcessor::createL
                                          skewed (0.05f, 5.0f, 0.8f), d.rateHz,
                                          withText ([] (float v) { return juce::String (v, 2) + " Hz"; })));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "depth", 1 }, "Depth",
-                                         juce::NormalisableRange<float> (0.0f, 1.0f), d.depth, withText (pctText)));
+                                         juce::NormalisableRange<float> (0.0f, 1.0f), d.depth, withText (pctText, ix::typedPercent)));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "delay", 1 }, "Delay",
                                          juce::NormalisableRange<float> (5.0f, 40.0f), d.delayMs, withText (msText)));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "mix", 1 }, "Mix",
-                                         juce::NormalisableRange<float> (0.0f, 1.0f), d.mix, withText (pctText)));
+                                         juce::NormalisableRange<float> (0.0f, 1.0f), d.mix, withText (pctText, ix::typedPercent)));
 
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "output", 1 }, "Output",
                                          juce::NormalisableRange<float> (-24.0f, 12.0f), d.outputDb,

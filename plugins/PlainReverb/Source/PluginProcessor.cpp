@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 namespace {
@@ -45,7 +46,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbProcessor::createLayou
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     auto text = [](const char* label, std::function<String(float)> f) {
-        return Attr().withLabel(label).withStringFromValueFunction([f](float v, int) { return f(v); });
+        return Attr().withLabel(label).withStringFromValueFunction([f](float v, int) { return f(v); })
+            .withValueFromStringFunction(StringRef(label) == StringRef("%") ? ix::typedPercent : ix::typedNumber);
     };
     const auto hz = text("Hz", [](float v) { return v >= 1000.0f ? String(v / 1000.0f, 1) + " kHz" : String(roundToInt(v)) + " Hz"; });
     const auto percent = text("%", [](float v) { return String(roundToInt(v * 100.0f)) + " %"; });

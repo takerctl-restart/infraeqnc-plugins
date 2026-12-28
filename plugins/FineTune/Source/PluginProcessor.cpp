@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 namespace
@@ -20,14 +21,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FineTuneProcessor::createLay
 
     ps.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "ref", 1 }, "A4 Reference", juce::NormalisableRange<float> (400.0f, 480.0f, 0.01f), 440.0f,
-        Attr().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2) + " Hz"; })));
+        Attr().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 2) + " Hz"; }).withValueFromStringFunction (ix::typedNumber)));
     ps.push_back (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "division", 1 }, "Division", ft::minDivision, ft::maxDivision, 12));
     ps.push_back (std::make_unique<juce::AudioParameterInt> (
         juce::ParameterID { "steps", 1 }, "Steps", -ft::maxSteps, ft::maxSteps, 0,
-        juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return signedNum (v, 0); })));
+        juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return signedNum (v, 0); }).withValueFromStringFunction ([] (const juce::String& t) { return juce::roundToInt (ix::typedNumber (t)); })));
     ps.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "fine", 1 }, "Fine", juce::NormalisableRange<float> (-100.0f, 100.0f, 0.01f), 0.0f,
-        Attr().withStringFromValueFunction ([] (float v, int) { return signedNum (v, 2) + U (u8" ¢"); })));
+        Attr().withStringFromValueFunction ([] (float v, int) { return signedNum (v, 2) + U (u8" ¢"); }).withValueFromStringFunction (ix::typedNumber)));
     return { ps.begin(), ps.end() };
 }
 

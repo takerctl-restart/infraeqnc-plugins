@@ -3,6 +3,7 @@
 //    lines the track up correctly,
 //  - reset() (the host's stop and seek) clears what is still sounding: silence in gives silence out right after,
 //  - saved state comes back with every parameter as it was,
+//  - the text a host shows for a value names the same value when it is typed back ("50 %", "8.0 kHz", "Off"),
 //  - empty or broken saved state is refused without a crash, leaving the parameters valid and the output finite.
 // pluginval checks the general rules of the format; these are the promises of these plugins.
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -118,6 +119,26 @@ void testState()
            juce::String::formatted ("saved state restores all %d parameters, %d differ", pa.size(), differ) + first);
 }
 
+void testText()
+{
+    auto p = make();
+    int wrong = 0;
+    juce::String all;
+    for (auto* prm : p->getParameters())
+        for (int i = 0; i <= 200; ++i)
+        {
+            // Compared as positions: what is shown is rounded, by a few percent of the way at the most
+            const float at = (float) i / 200.0f;
+            const auto shown = prm->getText (at, 64);
+            const float back = prm->getValueForText (shown);
+            const auto again = prm->getText (back, 64);
+            if (shown == again || std::abs (back - at) < 0.03f) continue;
+            if (wrong++ < 400) all << "\n         " << prm->getName (40) << ": " << shown << " -> " << again;
+            break; // one example per parameter
+        }
+    check (wrong == 0, juce::String::formatted ("text typed back names the same value, %d parameters do not", wrong) + all);
+}
+
 void testBrokenState()
 {
     auto p = make();
@@ -148,6 +169,7 @@ int main()
     testLatency();
     testReset();
     testState();
+    testText();
     testBrokenState();
     std::printf ("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 namespace {
@@ -45,13 +46,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout DelayProcessor::createLayout
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     auto text = [](const char* label, std::function<String(float)> f) {
-        return Attr().withLabel(label).withStringFromValueFunction([f](float v, int) { return f(v); });
+        return Attr().withLabel(label).withStringFromValueFunction([f](float v, int) { return f(v); })
+            .withValueFromStringFunction(StringRef(label) == StringRef("%") ? ix::typedPercent : ix::typedNumber);
     };
-    // What a host's own text field sends back: "8.0 kHz" and "50 %" in the units shown, not in those stored
-    const auto fromHz = [](const String& s) { return s.getFloatValue() * (s.containsIgnoreCase("k") ? 1000.0f : 1.0f); };
-    const auto fromPercent = [](const String& s) { return s.getFloatValue() * 0.01f; };
-    const auto hz = text("Hz", [](float v) { return v >= 1000.0f ? String(v / 1000.0f, 1) + " kHz" : String(roundToInt(v)) + " Hz"; }).withValueFromStringFunction(fromHz);
-    const auto percent = text("%", [](float v) { return String(roundToInt(v * 100.0f)) + " %"; }).withValueFromStringFunction(fromPercent);
+    const auto hz = text("Hz", [](float v) { return v >= 1000.0f ? String(v / 1000.0f, 1) + " kHz" : String(roundToInt(v)) + " Hz"; });
+    const auto percent = text("%", [](float v) { return String(roundToInt(v * 100.0f)) + " %"; });
     const auto ms = text("ms", [](float v) { return String(roundToInt(v)) + " ms"; });
     auto add = [&](const char* id, const char* name, NormalisableRange<float> range, float centre, float def, const Attr& attr) {
         if (centre > 0.0f)
@@ -81,7 +80,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DelayProcessor::createLayout
     add(ParamId::rangeHigh, "High Range", { 40.0f, 20000.0f, 1.0f }, 900.0f, 8000.0f, hz);
     add(ParamId::width, "Width", { 0.0f, 1.0f, 0.01f }, 0, 1.0f, percent);
     add(ParamId::ducking, "Ducking", { 0.0f, 1.0f, 0.01f }, 0, 0.0f,
-        text("%", [](float v) { return v < 0.005f ? String("Off") : String(roundToInt(v * 100.0f)) + " %"; }).withValueFromStringFunction(fromPercent));
+        text("%", [](float v) { return v < 0.005f ? String("Off") : String(roundToInt(v * 100.0f)) + " %"; }));
     add(ParamId::mix, "Mix", { 0.0f, 1.0f, 0.01f }, 0, 0.3f, percent);
     return layout;
 }

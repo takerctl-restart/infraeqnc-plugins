@@ -99,7 +99,7 @@ export function bindValue(el, spec, render, { axis = 'xy', px = 250, at = null, 
     e.stopPropagation();
   });
   control.type = (e) => typeValue(e, text(control.value), (typed) => {
-    const v = valueFromText({ unit: spec.unit, default: spec.reset, max: spec.max }, typed);
+    const v = valueFromText({ unit: spec.unit, default: spec.reset, min: spec.min, max: spec.max }, typed);
     if (Number.isFinite(v)) control.move(v);
   });
   el.addEventListener('contextmenu', control.type);

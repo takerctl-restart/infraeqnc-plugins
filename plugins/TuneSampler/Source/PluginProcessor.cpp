@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 #include "Library.h"
 
@@ -11,7 +12,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SamplerProcessor::createLayo
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout layout;
     auto percent = [] { return AudioParameterFloatAttributes().withLabel("%").withStringFromValueFunction(
-                            [](float v, int) { return String(roundToInt(v * 100.0f)) + " %"; }); };
+                            [](float v, int) { return String(roundToInt(v * 100.0f)) + " %"; }).withValueFromStringFunction(ix::typedPercent); };
     layout.add(std::make_unique<AudioParameterInt>(ParameterID { ParamId::voices, 1 }, "Voices", 1, 256, 64));
     layout.add(std::make_unique<AudioParameterInt>(ParameterID { ParamId::transpose, 1 }, "Transpose", -24, 24, 0,
         AudioParameterIntAttributes().withStringFromValueFunction([](int v, int) { return (v > 0 ? "+" : "") + String(v); })));
@@ -19,7 +20,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SamplerProcessor::createLayo
                                                      NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f, percent()));
     layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::pan, 1 }, "Pan",
         NormalisableRange<float>(-1.0f, 1.0f, 0.01f), 0.0f, AudioParameterFloatAttributes().withStringFromValueFunction(
-            [](float v, int) { const int p = roundToInt(v * 100.0f); return p == 0 ? String("C") : p < 0 ? "L" + String(-p) : "R" + String(p); })));
+            [](float v, int) { const int p = roundToInt(v * 100.0f); return p == 0 ? String("C") : p < 0 ? "L" + String(-p) : "R" + String(p); })
+            .withValueFromStringFunction(ix::typedPan)));
     layout.add(std::make_unique<AudioParameterFloat>(ParameterID { ParamId::width, 1 }, "Width",
                                                      NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f, percent()));
     layout.add(std::make_unique<AudioParameterFloat>(

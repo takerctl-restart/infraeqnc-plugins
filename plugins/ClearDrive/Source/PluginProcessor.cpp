@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 ClearDriveProcessor::ClearDriveProcessor()
@@ -27,11 +28,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout ClearDriveProcessor::createL
     auto hz = [] {
         return AudioParameterFloatAttributes().withLabel("Hz").withStringFromValueFunction([](float v, int) {
             return v >= 1000.0f ? String(v / 1000.0f, 1) + " kHz" : String(roundToInt(v)) + " Hz";
-        });
+        }).withValueFromStringFunction(ix::typedNumber);
     };
     auto percent = [] {
         return AudioParameterFloatAttributes().withLabel("%").withStringFromValueFunction(
-            [](float v, int) { return String(roundToInt(v * 100.0f)) + " %"; });
+            [](float v, int) { return String(roundToInt(v * 100.0f)) + " %"; }).withValueFromStringFunction(ix::typedPercent);
     };
     auto add = [&](const char* id, const char* name, NormalisableRange<float> range, double def,
                    AudioParameterFloatAttributes attr) {
@@ -62,7 +63,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ClearDriveProcessor::createL
     add(ParamId::gate, "Gate", { -80.0f, -30.0f, 0.1f }, d.gateDb,
         AudioParameterFloatAttributes().withLabel("dB").withStringFromValueFunction([](float v, int) {
             return v <= (float) drive::kGateOffDb ? String("Off") : String(v, 1) + " dB";
-        }));
+        }).withValueFromStringFunction(ix::typedNumberOr("off", (float) drive::kGateOffDb)));
     add(ParamId::output, "Output", { -24.0f, 12.0f, 0.1f }, d.outputDb, unit("dB", 1));
     return layout;
 }

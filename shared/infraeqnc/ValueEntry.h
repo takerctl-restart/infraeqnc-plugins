@@ -5,6 +5,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "InfraeqncLookAndFeel.h"
+#include "ParamText.h"
 #include <optional>
 
 namespace ix
@@ -15,6 +16,7 @@ namespace ix
 //   ratios: "4:1" and "4 : 1" are 4
 //   choices: the name or its start ("24" for "24 dB/oct"), or the index
 //   switches: on / off / true / false / 1 / 0
+//   pans (-1..1, shown as L30, C, R30): the same words, or the number in percent with its sign
 //   "off" on a number parameter means its default (the pass filters' Off)
 //   "full" on a number parameter means its maximum (SpacePan's ITD Band Full)
 // site/assets/value-text.js valueFromText follows the same rules; change both together.
@@ -60,6 +62,8 @@ inline std::optional<float> valueFromText (juce::RangedAudioParameter& p, const 
         if (auto n = firstNumber (t)) return *n > 0.5 ? 1.0f : 0.0f;
         return std::nullopt;
     }
+    if (const auto& r = p.getNormalisableRange(); r.start == -1.0f && r.end == 1.0f && t.isNotEmpty()) // a pan: "L30", "C", "R30", "-30"
+        return t.containsAnyOf ("0123456789") || t.startsWithIgnoreCase ("C") ? std::optional<float> (typedPan (t)) : std::nullopt;
     if (t.containsIgnoreCase ("off"))
         return p.convertFrom0to1 (p.getDefaultValue());
     if (t.containsIgnoreCase ("full"))

@@ -1,4 +1,4 @@
-project(TuneSampler VERSION 0.2.0 LANGUAGES C CXX)
+project(TuneSampler VERSION 0.2.1 LANGUAGES C CXX)
 
 # The sound engine: sfizz (BSD-2-Clause), which plays SFZ instruments and has Scala tunings built in.
 # Pinned to the release tag's commit, so a moved tag cannot change what gets built; change both together.

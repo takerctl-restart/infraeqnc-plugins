@@ -1,4 +1,4 @@
-project(SpacePan VERSION 0.1.0 LANGUAGES C CXX)
+project(SpacePan VERSION 0.1.1 LANGUAGES C CXX)
 
 # DSP core, free of JUCE so the tests build in seconds
 add_library(space_dsp STATIC Source/dsp/SpatialEngine.cpp Source/dsp/FdnReverb.cpp)

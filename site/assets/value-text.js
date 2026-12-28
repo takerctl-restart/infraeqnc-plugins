@@ -7,6 +7,7 @@
 //   ratios: "4:1" and "4 : 1" are 4
 //   choices: the name or its start ("24" for "24 dB/oct"), or the index
 //   switches: on / off / true / false / 1 / 0
+//   pans (-1..1, shown as L30, C, R30): the same words, or the number in percent with its sign
 //   "off" on a number parameter means its default (the pass filters' Off)
 //   "full" on a number parameter means its maximum (SpacePan's ITD Band Full)
 // shared/infraeqnc/ValueEntry.h valueFromText follows the same rules; change both together.
@@ -25,6 +26,10 @@ export function valueFromText(p, typed) {
     if (/^(on|true)$/i.test(t)) return 1;
     if (/^(off|false)$/i.test(t)) return 0;
     return Number.isFinite(num) ? (num > 0.5 ? 1 : 0) : NaN;
+  }
+  if (p.min === -1 && p.max === 1) { // a pan
+    const n = parseFloat(t.replace(/^[lr]\s*/i, '')) / 100;
+    return /^c/i.test(t) ? 0 : /^l/i.test(t) ? -n : n;
   }
   if (/off/i.test(t)) return p.default;
   if (/full/i.test(t)) return p.max;

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 SpacePanProcessor::SpacePanProcessor()
@@ -27,7 +28,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLay
     };
     auto percent = [] {
         return AudioParameterFloatAttributes().withLabel("%").withStringFromValueFunction(
-            [](float v, int) { return String(juce::roundToInt(v * 100.0f)) + " %"; });
+            [](float v, int) { return String(juce::roundToInt(v * 100.0f)) + " %"; }).withValueFromStringFunction(ix::typedPercent);
     };
 
     NormalisableRange<float> distance(0.3f, 20.0f, 0.01f);
@@ -53,7 +54,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpacePanProcessor::createLay
     itd.setSkewForCentre(1414.0f);
     layout.add(std::make_unique<P>(ParameterID { ParamId::itdBand, 1 }, "ITD Band", itd, kItdBandFullHz,
                                    AudioParameterFloatAttributes().withLabel("Hz").withStringFromValueFunction(
-                                       [](float v, int) { return isItdFull(v) ? String("Full") : String(roundToInt(v)) + " Hz"; })));
+                                       [](float v, int) { return isItdFull(v) ? String("Full") : String(roundToInt(v)) + " Hz"; })
+                                       .withValueFromStringFunction(ix::typedNumberOr("full", kItdBandFullHz))));
     layout.add(std::make_unique<P>(ParameterID { ParamId::roomSize, 1 }, "Room Size", room, 10.0f, unit("m", 1)));
     layout.add(std::make_unique<P>(ParameterID { ParamId::absorption, 1 }, "Absorption",
                                    NormalisableRange<float>(0.05f, 0.95f, 0.01f), 0.35f, percent()));

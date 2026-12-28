@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "infraeqnc/ParamText.h"
 #include "infraeqnc/State.h"
 
 const std::array<juce::String, RelativeCompProcessor::numSets> RelativeCompProcessor::setPrefix { "full_", "low_", "mid_", "high_" };
@@ -19,9 +20,9 @@ juce::NormalisableRange<float> range (float lo, float hi, float centre = 0.0f)
     return r;
 }
 
-Attr text (std::function<juce::String (float)> f)
+Attr text (std::function<juce::String (float)> f, std::function<float (const juce::String&)> read = ix::typedNumber)
 {
-    return Attr().withStringFromValueFunction ([f] (float v, int) { return f (v); });
+    return Attr().withStringFromValueFunction ([f] (float v, int) { return f (v); }).withValueFromStringFunction (read);
 }
 
 // Levels and gains show their sign; amounts (how far a limit or the knee reaches) do not.
@@ -49,9 +50,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout RelativeCompProcessor::creat
     const juce::StringArray slopes { "Off", "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" };
     // Both pass filters cover the whole audible range (log-like: the skew centre is the geometric middle)
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "hpf", 1 }, "High Pass", range (20, 20000, 632), d.hpfHz,
-                                         text ([] (float v) { return v <= rc::Engine::hpfOffHz ? juce::String ("Off") : hz (v); })));
+                                         text ([] (float v) { return v <= rc::Engine::hpfOffHz ? juce::String ("Off") : hz (v); }, ix::typedNumberOr ("off", 20.0f))));
     ps.push_back (std::make_unique<APF> (juce::ParameterID { "lpf", 1 }, "Low Pass", range (20, 20000, 632), d.lpfHz,
-                                         text ([] (float v) { return v >= rc::Engine::lpfOffHz ? juce::String ("Off") : hz (v); })));
+                                         text ([] (float v) { return v >= rc::Engine::lpfOffHz ? juce::String ("Off") : hz (v); }, ix::typedNumberOr ("off", 20000.0f))));
     ps.push_back (std::make_unique<APC> (juce::ParameterID { "hpfSlope", 1 }, "High Pass Slope", slopes, 4));
     ps.push_back (std::make_unique<APC> (juce::ParameterID { "lpfSlope", 1 }, "Low Pass Slope", slopes, 4));
     ps.push_back (std::make_unique<APB> (juce::ParameterID { "limit", 1 }, "Peak Limit", d.limiter));
@@ -76,7 +77,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout RelativeCompProcessor::creat
         ps.push_back (std::make_unique<APF> (id ("duckThresh"), nm + "Duck Threshold", range (-24, 24), b.duckThreshDb, text (dB)));
         ps.push_back (std::make_unique<APF> (id ("duckRatio"), nm + "Duck Ratio", range (1, 20, 4), b.duckRatio, text (ratio)));
         ps.push_back (std::make_unique<APF> (id ("target"), nm + "Ride Target", range (-24, 24), b.targetDb, text (dB)));
-        ps.push_back (std::make_unique<APF> (id ("amount"), nm + "Ride Amount", range (0, 1), b.amount, text (pct)));
+        ps.push_back (std::make_unique<APF> (id ("amount"), nm + "Ride Amount", range (0, 1), b.amount, text (pct, ix::typedPercent)));
         ps.push_back (std::make_unique<APF> (id ("floor"), nm + "Floor", range (-90, -20), b.floorDb, text (dB)));
         ps.push_back (std::make_unique<APF> (id ("gain"), nm + "Gain", range (-12, 12), b.gainDb, text (dB)));
     }

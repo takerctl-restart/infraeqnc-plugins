@@ -140,20 +140,30 @@ change(src/sfizz/Synth.cpp "fs::last_write_time(file, ec);" "fs::last_write_time
 
 # Newer decoders than sfizz's own copies (stb_vorbis 1.22, dr_libs of March 2023), in which damaged files could write
 # outside their memory (CVE-2023-45675 to 45682, CVE-2026-29022 and others). Pinned by commit and content.
-function(decoder url sha256 to)
-    file(DOWNLOAD "https://raw.githubusercontent.com/${url}" "${to}" EXPECTED_HASH SHA256=${sha256} STATUS status TLS_VERIFY ON)
-    list(GET status 0 code)
-    if(NOT code EQUAL 0)
-        message(FATAL_ERROR "${url}: ${status}")
-    endif()
+# GitHub turns build machines away now and then, so this waits and asks again, and then asks a mirror of GitHub.
+function(decoder repo commit file sha256 to)
+    foreach(wait 0 5 20 60)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep ${wait})
+        foreach(url "https://raw.githubusercontent.com/${repo}/${commit}/${file}" "https://cdn.jsdelivr.net/gh/${repo}@${commit}/${file}")
+            file(DOWNLOAD "${url}" "${to}" STATUS status TLS_VERIFY ON TIMEOUT 60)
+            if(EXISTS "${to}")
+                file(SHA256 "${to}" got)
+                if(got STREQUAL sha256)
+                    return()
+                endif()
+            endif()
+            message(STATUS "${url}: ${status}")
+        endforeach()
+    endforeach()
+    message(FATAL_ERROR "${file} of ${repo} could not be downloaded, or is not the one expected")
 endfunction()
 set(parts external/st_audiofile/thirdparty)
-decoder(nothings/stb/033efa1bcb750136ac98e997d53833b758e0089b/stb_vorbis.c
+decoder(nothings/stb 033efa1bcb750136ac98e997d53833b758e0089b stb_vorbis.c
         97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764 ${parts}/stb_vorbis/stb_vorbis.c)
-set(dr mackron/dr_libs/dfbebc36e7a17a0f9511798c1bd77d96f0e74413)
-decoder(${dr}/dr_wav.h b5e762adf507b1d7ed02bc479475b5520a80522f32fa8e25701c4279e50f5969 ${parts}/dr_libs/dr_wav.h)
-decoder(${dr}/dr_flac.h bd569c910a7c465e481fd50af84e2871e81e2154e30ac510d98f953cc0d5a546 ${parts}/dr_libs/dr_flac.h)
-decoder(${dr}/dr_mp3.h bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87b33b16212570 ${parts}/dr_libs/dr_mp3.h)
+set(dr mackron/dr_libs dfbebc36e7a17a0f9511798c1bd77d96f0e74413)
+decoder(${dr} dr_wav.h b5e762adf507b1d7ed02bc479475b5520a80522f32fa8e25701c4279e50f5969 ${parts}/dr_libs/dr_wav.h)
+decoder(${dr} dr_flac.h bd569c910a7c465e481fd50af84e2871e81e2154e30ac510d98f953cc0d5a546 ${parts}/dr_libs/dr_flac.h)
+decoder(${dr} dr_mp3.h bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87b33b16212570 ${parts}/dr_libs/dr_mp3.h)
 # A recording's comments are not used, and a damaged count of them takes half a minute to get through
 change(external/st_audiofile/src/st_audiofile_libs.h "#include \"stb_vorbis.c\"" "#define STB_VORBIS_NO_COMMENTS
 #include \"stb_vorbis.c\"")

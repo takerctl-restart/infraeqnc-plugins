@@ -1,4 +1,4 @@
-project(ClearDrive VERSION 0.1.0 LANGUAGES C CXX)
+project(ClearDrive VERSION 0.1.1 LANGUAGES C CXX)
 
 # DSP core, free of JUCE so the tests build in seconds
 add_library(drive_dsp STATIC Source/dsp/DriveEngine.cpp)
