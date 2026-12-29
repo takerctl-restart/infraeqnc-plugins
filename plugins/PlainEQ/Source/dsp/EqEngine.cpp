@@ -296,8 +296,8 @@ void Engine::process(float* left, float* right, int n)
             if (heardPlace == Place::centre) a = b = (x + y) / 2.0;
             if (heardPlace == Place::sides) { a = (x - y) / 2.0; b = -a; }
             for (auto& e : ears) { a = e.run(a, 0); b = e.run(b, 1); }
-            l += (a - l) * heard;
-            r += (b - r) * heard;
+            l += (a * out - l) * heard; // at the output's level, so that pressing the button is no jump
+            r += (b * out - r) * heard;
         }
         left[i] = (float) l;
         right[i] = (float) r;

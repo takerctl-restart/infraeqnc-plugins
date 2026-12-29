@@ -78,12 +78,12 @@ for (const p of plugins) {
 
 // Top page: the brand and the plugins side by side
 shoot(`<!doctype html><meta charset="utf-8"><style>${css}
-  .top { position: absolute; left: 64px; top: 56px; right: 64px; }
+  .top { position: absolute; left: 64px; top: 48px; right: 64px; }
   .brand { font-size: 56px; gap: 20px; } .brand img { width: 72px; height: 72px; }
   .tag { font-size: 28px; margin-top: 18px; }
-  .row { position: absolute; left: 40px; right: 40px; bottom: 56px; height: 300px; display: flex; gap: 20px; align-items: flex-end; }
-  .row figure { flex: 1; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  .row img { max-width: 100%; max-height: 240px; }
+  .row { position: absolute; left: 40px; right: 40px; bottom: 40px; display: flex; flex-wrap: wrap; gap: 22px 20px; justify-content: center; align-items: flex-end; }
+  .row figure { width: 200px; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .row img { max-width: 100%; max-height: 136px; }
   figcaption { font-size: 22px; font-weight: 600; }</style>
   <div class="top"><div class="brand"><img src="${fileUrl("assets/icon.svg")}">infræqnc</div>
     <p class="tag dim">無料の VST3 プラグイン。ブラウザで自分の音源を使って試してからダウンロードできます</p></div>

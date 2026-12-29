@@ -139,7 +139,7 @@ export function mount(api) {
   // ---------- the curves, from the plugin's own code ----------
   let curves = null, sent = [];
   const known = new Map();
-  WebAssembly.compileStreaming(fetch(new URL(manifest.wasm, new URL(document.querySelector('[data-demo]').dataset.demo, location.href)))).then((module) => {
+  fetch(new URL(manifest.wasm, new URL(document.querySelector('[data-demo]').dataset.demo, location.href))).then((r) => r.arrayBuffer()).then((bytes) => WebAssembly.compile(bytes)).then((module) => {
     const imports = {};
     for (const imp of WebAssembly.Module.imports(module)) (imports[imp.module] ??= {})[imp.name] = () => 0;
     curves = new WebAssembly.Instance(module, imports).exports;

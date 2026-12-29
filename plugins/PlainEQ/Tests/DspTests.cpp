@@ -223,6 +223,9 @@ void testListen()
     p.listen = 0;
     check(std::abs(gainOf(p, 1000)) < 0.1, "the part itself is heard as it came in, without the gain");
     check(gainOf(p, 100) < -30.0 && gainOf(p, 10000) < -30.0, fmt("far away from it: %.0f and %.0f dB", gainOf(p, 100), gainOf(p, 10000)));
+    p.outputDb = -12.0;
+    check(std::abs(gainOf(p, 1000) + 12.0) < 0.1, "at the level the output is set to");
+    p.outputDb = 0.0;
     p.points[0].place = Place::sides;
     check(gainOf(p, 1000) < -100.0, "on the sides, the centre is not heard");
     p.points[0].on = false;
