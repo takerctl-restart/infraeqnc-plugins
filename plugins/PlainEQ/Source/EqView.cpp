@@ -6,7 +6,8 @@ namespace {
 const juce::Colour kAxisText { 0xff7f8286 };
 constexpr double kTopDb = 21.0;      // the plot's top; the gains go to 18
 constexpr double kDrawRate = 96000.0; // the curves are drawn as they are at a rate where the top of the range is free
-constexpr float kDot = 10.0f, kReach = 15.0f;
+constexpr float kDot = 10.0f, kReach = 15.0f, kBar = 40.0f;
+const juce::Colour kAfter { 0xffd9a566 }; // the sound as it goes out
 
 double octaves(double hz) { return std::log(hz / eq::kMinHz) / std::log(eq::kMaxHz / eq::kMinHz); }
 
@@ -44,9 +45,32 @@ juce::Point<float> EqView::pointAt(int i) const
 juce::Rectangle<float> EqView::valueBox(int i) const
 {
     const auto at = pointAt(i);
-    const float w = eq::isCut(proc.points[(size_t) i].get().type) ? 76.0f : 142.0f;
+    constexpr float w = 142.0f;
     return { juce::jlimit(plot().getX() + 4.0f, plot().getRight() - w - 4.0f, at.x - w * 0.5f), at.y > plot().getY() + 40.0f ? at.y - 33.0f : at.y + 16.0f, w, 17.0f };
 }
+
+bool EqView::hasBar() const
+{
+    const auto p = proc.points[(size_t) selected()].get();
+    return p.on && eq::isCut(p.type);
+}
+// As steep as the line the curve falls towards, which goes through the point
+float EqView::barAngle(int order) const
+{
+    return std::atan2(yOf(-6.0 * order) - yOf(0.0), xOf(2000.0) - xOf(1000.0));
+}
+juce::Point<float> EqView::barReach() const
+{
+    const auto p = proc.points[(size_t) selected()].get();
+    const float a = barAngle(p.order);
+    return { (p.type == eq::Type::lowCut ? -kBar : kBar) * std::cos(a), kBar * std::sin(a) };
+}
+juce::Point<float> EqView::barEnd() const
+{
+    const auto to = pointAt(selected()) + barReach();
+    return { juce::jlimit(8.0f, (float) getWidth() - 8.0f, to.x), to.y };
+}
+bool EqView::onBar(juce::Point<float> at) const { return hasBar() && barEnd().getDistanceFrom(at) < 10.0f; }
 
 int EqView::hit(juce::Point<float> at) const
 {
@@ -118,13 +142,23 @@ void EqView::addAt(juce::Point<float> at)
 
 void EqView::mouseDown(const juce::MouseEvent& e)
 {
-    const int i = hit(e.position);
+    const bool bar = onBar(e.position);
+    const int i = bar ? selected() : hit(e.position);
     if (e.mods.isPopupMenu())
     {
+        if (bar) { ix::openOnRightClick(*this, proc.points[(size_t) i].slope, e); return; }
         if (i >= 0) { select(i); ix::openOnRightClick(*this, proc.points[(size_t) i].hz, e); }
         return;
     }
     grabKeyboardFocus();
+    if (bar)
+    {
+        turning = true;
+        dragFrom = e.position;
+        reachFrom = barReach();
+        proc.points[(size_t) i].slope->beginChangeGesture();
+        return;
+    }
     if (e.getNumberOfClicks() == 2)
     {
         if (i >= 0) { turn(i); return; }
@@ -142,6 +176,17 @@ void EqView::mouseDown(const juce::MouseEvent& e)
 
 void EqView::mouseDrag(const juce::MouseEvent& e)
 {
+    if (turning)
+    {
+        const auto to = reachFrom + e.position - dragFrom;
+        const float a = std::atan2(juce::jmax(0.0f, to.y), juce::jmax(1.0f, reachFrom.x < 0.0f ? -to.x : to.x));
+        int best = 0;
+        for (int k = 1; k < (int) eq::kOrders.size(); ++k)
+            if (std::abs(barAngle(eq::kOrders[(size_t) k]) - a) < std::abs(barAngle(eq::kOrders[(size_t) best]) - a)) best = k;
+        set(proc.points[(size_t) selected()].slope, best);
+        repaint();
+        return;
+    }
     if (dragging < 0 || (! moved && e.position.getDistanceFrom(dragFrom) < 3.0f)) return;
     const auto& p = proc.points[(size_t) dragging];
     if (! moved) { moved = true; p.hz->beginChangeGesture(); p.gain->beginChangeGesture(); }
@@ -152,8 +197,14 @@ void EqView::mouseDrag(const juce::MouseEvent& e)
     repaint();
 }
 
-void EqView::mouseUp(const juce::MouseEvent&)
+void EqView::mouseUp(const juce::MouseEvent& e)
 {
+    if (turning)
+    {
+        turning = false;
+        proc.points[(size_t) selected()].slope->endChangeGesture();
+        showBar(onBar(e.position));
+    }
     if (dragging >= 0 && moved)
     {
         proc.points[(size_t) dragging].hz->endChangeGesture();
@@ -165,26 +216,36 @@ void EqView::mouseUp(const juce::MouseEvent&)
 
 void EqView::mouseMove(const juce::MouseEvent& e)
 {
-    const int i = hit(e.position);
+    showBar(onBar(e.position));
+    const int i = overBar ? -1 : hit(e.position);
     if (i == hover) return;
     hover = i;
-    setMouseCursor(i >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor(i >= 0 || overBar ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
     repaint();
 }
-void EqView::mouseExit(const juce::MouseEvent&) { hover = -1; repaint(); }
+void EqView::mouseExit(const juce::MouseEvent&) { hover = -1; showBar(false); repaint(); }
+
+void EqView::showBar(bool under)
+{
+    if (under == overBar) return;
+    overBar = under;
+    setTooltip(under ? juce::String(juce::CharPointer_UTF8(u8"音の消え方の急さです")) : juce::String());
+    setMouseCursor(under ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+    repaint();
+}
 
 void EqView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     int i = hit(e.position);
     if (i < 0) i = selected();
     const auto& p = proc.points[(size_t) i];
-    if (! PointParams::isOn(p.on) || w.deltaY == 0.0f || dragging >= 0) return;
+    if (! PointParams::isOn(p.on) || w.deltaY == 0.0f || dragging >= 0 || turning) return;
     if (i != selected()) select(i);
     const double up = w.deltaY > 0.0f ? 1.0 : -1.0;
     const auto now = p.get();
     auto* prm = eq::isCut(now.type) ? p.slope : p.q;
     prm->beginChangeGesture();
-    if (eq::isCut(now.type)) set(prm, juce::jlimit(0.0, 3.0, now.slope - 1 + up));
+    if (eq::isCut(now.type)) set(prm, juce::jlimit(0.0, (double) eq::kOrders.size() - 1.0, prm->convertFrom0to1(prm->getValue()) + up));
     else set(prm, juce::jlimit(eq::kMinQ, eq::kMaxQ, now.q * std::pow(2.0, up * 0.15)));
     prm->endChangeGesture();
 }
@@ -259,8 +320,10 @@ void EqView::placeHear()
     const int i = selected();
     hear.setVisible(PointParams::isOn(proc.points[(size_t) i].on));
     const auto at = pointAt(i);
-    const bool left = at.x > plot().getRight() - 50.0f;
-    hear.setBounds(juce::roundToInt(at.x) + (left ? -42 : 16), juce::roundToInt(juce::jlimit(4.0f, (float) getHeight() - 30.0f, at.y - 12.0f)), 26, 24);
+    const auto type = proc.points[(size_t) i].get().type;
+    const bool edge = at.x > plot().getRight() - 50.0f, onLeft = edge || type == eq::Type::highCut; // clear of the bar
+    const float y = edge && type == eq::Type::lowCut ? valueBox(i).getY() - 27.0f : at.y - 12.0f;
+    hear.setBounds(juce::jmax(1, juce::roundToInt(at.x) + (onLeft ? -42 : 16)), juce::roundToInt(juce::jlimit(4.0f, (float) getHeight() - 30.0f, y)), 26, 24);
 }
 void EqView::resized() { placeHear(); }
 
@@ -272,9 +335,9 @@ double EqView::curveGain(int i) const
     return p.follows() ? (double) shownGain[(size_t) i] : p.gainDb;
 }
 
-void EqView::updateSpectrum()
+void EqView::updateSpectrum(const ix::ScopeBuffer& sound, std::vector<float>& spectrum)
 {
-    proc.scope.read(left, right, kFftSize);
+    sound.read(left, right, kFftSize);
     // Both sides in one transform, added as powers: a sum of the samples would lose what is only on the sides
     std::vector<std::complex<float>> a((size_t) kFftSize);
     for (int i = 0; i < kFftSize; ++i)
@@ -310,9 +373,23 @@ void EqView::updateSpectrum()
     }
 }
 
+juce::Path EqView::spectrumPath(const std::vector<float>& spectrum) const
+{
+    const auto r = plot();
+    juce::Path p;
+    for (int c = 0; c < kColumns; ++c) // silence lies out of sight below
+    {
+        const juce::Point<float> at(r.getX() + r.getWidth() * ((float) c + 0.5f) / (float) kColumns,
+                                    r.getBottom() - juce::jlimit(-0.02f, 1.0f, (spectrum[(size_t) c] + 96.0f) / 84.0f) * r.getHeight());
+        c == 0 ? p.startNewSubPath(at) : p.lineTo(at);
+    }
+    return p;
+}
+
 void EqView::advance()
 {
-    updateSpectrum();
+    updateSpectrum(proc.before, before);
+    updateSpectrum(proc.after, after);
     for (size_t i = 0; i < shownGain.size(); ++i) shownGain[i] = proc.gainNow[i].load(std::memory_order_relaxed);
     if (! hear.isMouseButtonDown()) placeHear(); // the button stays under the pointer while it is held
     repaint();
@@ -320,7 +397,7 @@ void EqView::advance()
 
 void EqView::addResponse(std::vector<double>& to, const eq::Point& p, double gainDb) const
 {
-    std::array<eq::Coeffs, eq::kMaxSlope> c;
+    std::array<eq::Coeffs, eq::kMaxSections> c;
     const int n = eq::design(p, gainDb, kDrawRate, c);
     for (size_t i = 0; i < to.size(); ++i)
     {
@@ -361,17 +438,16 @@ void EqView::paint(juce::Graphics& g)
 
     g.saveState();
     g.reduceClipRegion(r.toNearestInt());
-    if (! spectrum.empty())
+    if (! before.empty()) // the sound as it comes in, filled, and as it goes out, a thin line
     {
-        juce::Path p;
-        p.startNewSubPath(r.getBottomLeft());
-        for (int c = 0; c < kColumns; ++c)
-            p.lineTo(r.getX() + r.getWidth() * ((float) c + 0.5f) / (float) kColumns,
-                     r.getBottom() - juce::jlimit(0.0f, 1.0f, (spectrum[(size_t) c] + 96.0f) / 84.0f) * r.getHeight());
-        p.lineTo(r.getBottomRight());
+        auto p = spectrumPath(before);
+        p.lineTo(r.getRight(), r.getBottom() + 10.0f);
+        p.lineTo(r.getX(), r.getBottom() + 10.0f);
         p.closeSubPath();
         g.setColour(juce::Colours::white.withAlpha(0.09f));
         g.fillPath(p);
+        g.setColour(kAfter.withAlpha(0.6f));
+        g.strokePath(spectrumPath(after), juce::PathStrokeType(1.0f));
     }
 
     // One curve for the centre and one for the sides, as they are now, and where they go when the sound is loud
@@ -462,6 +538,15 @@ void EqView::paint(juce::Graphics& g)
         any = true;
         const auto at = pointAt(i);
         const bool me = i == selected();
+        if (me && hasBar())
+        {
+            const auto end = barEnd();
+            g.setColour(placeColour(p.place).withAlpha(turning || overBar ? 1.0f : 0.75f));
+            g.drawLine({ at, end }, 2.0f);
+            g.fillEllipse(juce::Rectangle<float>(10.0f, 10.0f).withCentre(end));
+            g.setColour(display);
+            g.fillEllipse(juce::Rectangle<float>(4.5f, 4.5f).withCentre(end));
+        }
         const float d = i == hover ? kDot + 1.5f : kDot;
         const auto dot = juce::Rectangle<float>(2.0f * d, 2.0f * d).withCentre(at);
         g.setColour(me ? placeColour(p.place) : display);
@@ -478,7 +563,7 @@ void EqView::paint(juce::Graphics& g)
         g.setColour(text);
         g.setFont(juce::FontOptions(12.5f));
         const auto& prm = proc.points[(size_t) i];
-        g.drawText(prm.hz->getCurrentValueAsText() + (eq::isCut(p.type) ? juce::String() : "   " + prm.gain->getCurrentValueAsText()), box, juce::Justification::centred);
+        g.drawText(prm.hz->getCurrentValueAsText() + "   " + (eq::isCut(p.type) ? prm.slope : prm.gain)->getCurrentValueAsText(), box, juce::Justification::centred);
     };
     for (int i = 0; i < eq::kPoints; ++i)
         if (i != selected()) drawPoint(i);

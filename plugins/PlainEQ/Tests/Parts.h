@@ -39,16 +39,25 @@ struct PartMapAccess
         if (other >= 0) drawn ("view:point", Box (26.0f, 26.0f).withCentre (v.pointAt (other)), "EqView::paint drawPoint");
         if (ed.proc.points[(size_t) me].get().on)
         {
+            if (v.hasBar()) drawn ("view:bar", Box (16.0f, 16.0f).withCentre (v.barEnd()), "EqView::barEnd");
             drawn ("view:value", v.valueBox (me), "EqView::valueBox");
             comp (v.hear, "hear", "EqView::hear (EqView::Hear)");
         }
         drawn ("view:curve", Box (28.0f, 16.0f).withCentre ({ v.xOf (1500), v.yOf (-0.3) }), "EqView::paint \"One curve for the centre\"");
-        drawn ("view:spectrum", { v.xOf (70), r.getBottom() - 74.0f, 90.0f, 60.0f }, "EqView::updateSpectrum");
+        drawn ("view:spectrum", { v.xOf (70), r.getBottom() - 74.0f, 90.0f, 60.0f }, "EqView::before");
+        if (! v.after.empty())
+        {
+            const auto line = v.spectrumPath (v.after);
+            float y = r.getCentreY();
+            for (juce::PathFlatteningIterator i (line); i.next();)
+                if (i.x2 >= v.xOf (30)) { y = i.y2; break; }
+            drawn ("view:after", Box (18.0f, 18.0f).withCentre ({ v.xOf (30), y }), "EqView::after");
+        }
         if (split) drawn ("view:places", { r.getX() + 6.0f, r.getY() + 5.0f, 100.0f, 18.0f }, "EqView::paint \"Center\"");
         if (follower >= 0)
         {
             const auto p = ed.proc.points[(size_t) follower].get();
-            std::array<eq::Coeffs, eq::kMaxSlope> c;
+            std::array<eq::Coeffs, eq::kMaxSections> c;
             eq::design (p, p.gainDb, 96000.0, c);
             drawn ("view:goal", Box (20.0f, 16.0f).withCentre ({ v.xOf (p.hz / 1.6), v.yOf (eq::magnitudeDb (c[0], p.hz / 1.6, 96000.0)) }), "EqView::paint createDashedStroke");
         }

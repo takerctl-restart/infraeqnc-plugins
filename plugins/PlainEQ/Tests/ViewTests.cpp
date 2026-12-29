@@ -1,6 +1,7 @@
 // The points in PlainEQ's picture, the numbers under it, what each control says and does, presets, saved state and
 // broken input.
 #include "../Source/PluginEditor.h"
+#include <algorithm>
 #include <cstdio>
 
 namespace {
@@ -111,6 +112,83 @@ void testPicture()
     const bool searched = k.point(1).hz > 1500;
     hear.mouseUp(Rig::event(hear, { 100, 5 }, { 5, 5 }));
     check(held && searched && k.proc.listen == -1, "held, its part is heard alone and dragging searches; let go, everything is back");
+}
+
+void testBar()
+{
+    std::printf("The bar of a cut\n");
+    Rig r;
+    r.press(r.view, Rig::at(1000, 0), 2);
+    check(! r.view.hasBar(), "a bell has none");
+    r.set("type1", 0);
+    check(r.view.hasBar() && r.text("slope1") == "12 dB/oct", "a cut has one and starts at 12 dB/oct");
+    // It lies along the fall: 12 dB down one octave below
+    const auto dot = Rig::at(1000, 0), way = Rig::at(500, -12) - dot, bar = r.view.barEnd() - dot;
+    check(near(std::atan2(bar.y, bar.x), std::atan2(way.y, way.x), 0.01) && near(bar.getDistanceFromOrigin(), 40, 0.1), "as steep as the curve");
+    auto turnTo = [&](double octaves, double db) { // the end is pulled to where a curve that steep would pass
+        const auto from = r.view.barEnd();
+        const auto to = Rig::at(1000 * std::pow(2.0, octaves), db) - dot;
+        r.drag(r.view, from, dot + to * (40.0f / to.getDistanceFromOrigin()));
+    };
+    const auto hz = r.point(1).hz;
+    bool all = true;
+    for (int order : { 1, 2, 3, 4, 6, 8, 3, 1 }) { turnTo(-1, -6.0 * order); all = all && r.point(1).order == order; }
+    check(all && r.point(1).hz == hz && r.on() == 1, "its end picks each of 6, 12, 18, 24, 36 and 48 dB/oct and leaves the point where it is");
+    r.drag(r.view, r.view.barEnd(), r.view.barEnd() + juce::Point<float>(0.0f, 300.0f));
+    check(r.point(1).order == 8, "straight down is the steepest");
+    r.press(r.view, r.view.barEnd(), 2);
+    check(r.on() == 1 && r.point(1).order == 8, "clicks on it change nothing");
+    r.set("type1", 4);
+    turnTo(1, -24);
+    check(r.view.barEnd().x > dot.x && r.point(1).order == 4, "a high cut falls to the right");
+    bool clear = true, inside = true, still = true;
+    for (float type : { 0.0f, 4.0f })
+        for (float f : { 20.0f, 60.0f, 1000.0f, 15000.0f, 20000.0f })
+            for (float s = 0; s < 6; ++s)
+            {
+                r.set("type1", type);
+                r.set("freq1", f);
+                r.set("slope1", s);
+                r.view.advance();
+                const auto end = r.view.barEnd();
+                clear = clear && ! r.view.hear.getBounds().toFloat().expanded(4.0f).contains(end) && ! r.view.hear.getBounds().toFloat().intersects(r.view.valueBox(0));
+                inside = inside && r.view.getLocalBounds().toFloat().reduced(7.0f).contains(end) && r.view.getLocalBounds().contains(r.view.hear.getBounds());
+                r.drag(r.view, end, end + juce::Point<float>(0.0f, 0.01f));
+                still = still && r.point(1).order == eq::kOrders[(size_t) s];
+            }
+    check(clear && inside, "at every height it stays in the picture and clear of the button and the numbers");
+    check(still, "taking hold of it changes nothing");
+    juce::MouseWheelDetails wheel {};
+    wheel.deltaY = -0.1f;
+    r.view.mouseWheelMove(Rig::event(r.view, r.view.pointAt(0), {}), wheel);
+    check(r.point(1).order == 6, "the wheel goes one step: " + r.text("slope1"));
+    r.view.turn(0);
+    check(! r.view.hasBar(), "a point that is off has none");
+}
+
+void testSpectra()
+{
+    std::printf("Before and after\n");
+    Rig r;
+    r.set("on1", 1);
+    r.set("freq1", 1000);
+    r.set("gain1", -12);
+    r.set("output", 3);
+    r.proc.prepareToPlay(48000.0, 480);
+    juce::AudioBuffer<float> buf(2, 480);
+    juce::MidiBuffer midi;
+    for (int k = 0; k < 100; ++k)
+    {
+        for (int i = 0; i < 480; ++i)
+            for (int c = 0; c < 2; ++c) buf.setSample(c, i, 0.2f * std::sin(juce::MathConstants<float>::twoPi * 1000.0f * (float) (k * 480 + i) / 48000.0f));
+        r.proc.processBlock(buf, midi);
+    }
+    std::vector<float> l, rr;
+    r.proc.before.read(l, rr, 4096);
+    const float in = *std::max_element(l.begin(), l.end());
+    r.proc.after.read(l, rr, 4096);
+    const float out = *std::max_element(l.begin(), l.end());
+    check(near(in, 0.2, 0.001) && near(juce::Decibels::gainToDecibels(out / in), -9.0, 0.1), "one is the sound as it came in, the other as it goes out, Output included");
 }
 
 void testNumbers()
@@ -232,6 +310,8 @@ int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
     testPicture();
+    testBar();
+    testSpectra();
     testNumbers();
     testRest();
     std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);

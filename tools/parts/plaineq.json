@@ -12,7 +12,7 @@
     { "no": 8, "key": "view:value", "name": "選んだ点の値", "code": "", "note": "" },
     { "no": 9, "key": "hear", "name": "選んだ点の高さだけを聴くボタン", "code": "", "note": "" },
     { "no": 10, "key": "view:curve", "name": "全体の効き方の線", "code": "", "note": "" },
-    { "no": 11, "key": "view:spectrum", "name": "いま鳴っている音の形", "code": "", "note": "" },
+    { "no": 11, "key": "view:spectrum", "name": "入ってくる音の形（変化前の塗り）", "code": "", "note": "" },
     { "no": 12, "key": "view:places", "name": "中央の線と広がりの線の名前", "code": "", "note": "" },
     { "no": 13, "key": "tabs", "name": "点の番号の並び（選ぶ、入り切り）。切ってある番号は暗い", "code": "", "note": "" },
     { "no": 14, "key": "types", "name": "点の形の選択", "code": "", "note": "" },
@@ -28,6 +28,8 @@
     { "no": 24, "key": "knob:release", "name": "Release のつまみ（戻る速さ）", "code": "", "note": "" },
     { "no": 25, "key": "knob:output", "name": "Output のつまみ（最後の音量）", "code": "", "note": "" },
     { "no": 26, "key": "knob:slope", "name": "Slope のつまみ（カットの急さ。Q と入れ替わる）", "code": "", "note": "" },
-    { "no": 27, "key": "view:goal", "name": "動く線が届く先を示す点線", "code": "", "note": "" }
+    { "no": 27, "key": "view:goal", "name": "動く線が届く先を示す点線", "code": "", "note": "" },
+    { "no": 28, "key": "view:after", "name": "いま出ていく音の形（変化後の細い線）", "code": "", "note": "" },
+    { "no": 29, "key": "view:bar", "name": "カットの急さを変える棒の先", "code": "", "note": "" }
   ]
 }

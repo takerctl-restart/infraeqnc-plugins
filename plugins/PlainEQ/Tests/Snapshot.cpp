@@ -33,7 +33,7 @@ int main(int argc, char** argv)
         proc.loadFactoryProgram(juce::String(argv[5]).getIntValue());
     else
     {
-        set(1, { { "on", 1 }, { "type", 0 }, { "freq", 70 }, { "slope", 1 } });
+        set(1, { { "on", 1 }, { "type", 0 }, { "freq", 70 }, { "slope", 3 } });
         set(2, { { "on", 1 }, { "freq", 280 }, { "gain", -4 }, { "q", 1.2f } });
         set(3, { { "on", 1 }, { "freq", 7600 }, { "gain", -11 }, { "q", 0.9f }, { "place", 1 }, { "dynamic", 1 }, { "threshold", -42 }, { "release", 60 } });
         set(4, { { "on", 1 }, { "type", 3 }, { "freq", 9500 }, { "gain", 5 }, { "q", 0.7f }, { "place", 2 } });

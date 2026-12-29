@@ -9,7 +9,8 @@ namespace eq {
 
 inline constexpr int kPoints = 8;
 inline constexpr double kMinHz = 20.0, kMaxHz = 20000.0, kMaxGain = 18.0, kMinQ = 0.25, kMaxQ = 16.0;
-inline constexpr int kMaxSlope = 4; // in steps of 12 dB/oct
+inline constexpr std::array<int, 6> kOrders { 1, 2, 3, 4, 6, 8 }; // how steep a cut can be, 6 dB/oct for each
+inline constexpr int kMaxSections = 4;
 
 enum class Type { lowCut, lowShelf, bell, highShelf, highCut };
 enum class Place { all, centre, sides };
@@ -20,7 +21,7 @@ struct Point
     bool on = false;
     Type type = Type::bell;
     double hz = 1000.0, gainDb = 0.0, q = 1.0;
-    int slope = 1;
+    int order = 2; // of a cut
     Place place = Place::all;
     bool dynamic = false; // cuts are never dynamic
     double thresholdDb = -30.0, releaseMs = 120.0;
@@ -40,7 +41,7 @@ struct Coeffs { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
 // at 0 Hz, at the point's own frequency and at half the sampling rate (after M. Vicanek, "Matched Second Order Digital
 // Filters", 2016), so a curve near the top of the range keeps its shape.
 double analogPower(Type, double x, double gainDb, double q); // |H|^2 at x = f / f0, one second-order section
-int design(const Point&, double gainDb, double sampleRate, std::array<Coeffs, kMaxSlope>& out); // number of sections
+int design(const Point&, double gainDb, double sampleRate, std::array<Coeffs, kMaxSections>& out); // number of sections
 double magnitudeDb(const Coeffs&, double hz, double sampleRate);
 
 struct Biquad
@@ -71,7 +72,7 @@ public:
     double levelDb(int point) const;
 
 private:
-    // One point as it stands. Small moves glide. A change of kind, slope, place or on/off, or a jump, sets up the other
+    // One point as it stands. Small moves glide. A change of kind, order, place or on/off, or a jump, sets up the other
     // half of the slot, which takes over once it has settled: a filter that is swept in an instant thumps.
     struct Voice
     {
@@ -79,7 +80,7 @@ private:
         double gainNow = 0.0, follow = 0.0;
         double tuned[3] { -1, 0, 0 };
         int sections = 0;
-        std::array<Biquad, kMaxSlope> s;
+        std::array<Biquad, kMaxSections> s;
         void run(double& l, double& r);
     };
     struct Slot

@@ -93,7 +93,7 @@ void testCurves()
                         if (type != Type::bell && q > 2.0) continue;
                         auto p = bell(hz, g, q);
                         p.type = type;
-                        std::array<Coeffs, kMaxSlope> c;
+                        std::array<Coeffs, kMaxSections> c;
                         design(p, g, fs, c);
                         for (double v : { c[0].b0, c[0].b1, c[0].b2, c[0].a1, c[0].a2 }) sound = sound && std::isfinite(v);
                         sound = sound && std::abs(c[0].a2) < 1.0 && std::abs(c[0].a1) < 1.0 + c[0].a2;
@@ -108,20 +108,43 @@ void testCurves()
             check(sound && worst < 4.5 && usual < 0.8, fmt("%.0f Hz, ", fs) + names[(int) type]
                   + fmt(": off the analogue curve by %.2f dB at most, %.2f dB up to 10 kHz and 6 dB", worst, usual));
         }
-    for (int slope = 1; slope <= kMaxSlope; ++slope)
+    for (int order : kOrders)
         for (Type type : { Type::lowCut, Type::highCut })
         {
             auto p = bell(1000.0, 0.0);
             p.type = type;
-            p.slope = slope;
-            std::array<Coeffs, kMaxSlope> c;
+            p.order = order;
+            std::array<Coeffs, kMaxSections> c;
             const int n = design(p, 0.0, 48000.0, c);
             auto at = [&](double f) { double d = 0; for (int i = 0; i < n; ++i) d += magnitudeDb(c[(size_t) i], f, 48000.0); return d; };
             const bool low = type == Type::lowCut;
             const double octave = low ? at(250.0) - at(125.0) : at(2000.0) - at(4000.0);
-            check(std::abs(at(1000.0) + 3.01) < 0.1 && std::abs(octave - 12.0 * slope) < 1.5,
-                  std::string(low ? "low" : "high") + fmt(" cut, %.0f dB/oct: %.2f dB at its frequency, %.1f dB in an octave", 12.0 * slope, at(1000.0), octave));
+            check(std::abs(at(1000.0) + 3.01) < 0.1 && std::abs(octave - 6.0 * order) < 1.5,
+                  std::string(low ? "low" : "high") + fmt(" cut, %.0f dB/oct: %.2f dB at its frequency, %.1f dB in an octave", 6.0 * order, at(1000.0), octave));
         }
+    // Against the analogue Butterworth, down to -40 dB
+    double worst = 0.0, usual = 0.0;
+    for (double fs : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (int order : kOrders)
+            for (Type type : { Type::lowCut, Type::highCut })
+                for (double hz : { 20.0, 100.0, 1000.0, 5000.0, 10000.0, 20000.0 })
+                {
+                    auto p = bell(hz, 0.0);
+                    p.type = type;
+                    p.order = order;
+                    std::array<Coeffs, kMaxSections> c;
+                    const int n = design(p, 0.0, fs, c);
+                    for (double f = 20.0; f < std::min(20000.0, fs * 0.45); f *= 1.06)
+                    {
+                        const double want = -10.0 * std::log10(1.0 + std::pow(type == Type::lowCut ? hz / f : f / hz, 2.0 * order));
+                        if (want < -40.0) continue;
+                        double is = 0.0;
+                        for (int i = 0; i < n; ++i) is += magnitudeDb(c[(size_t) i], f, fs);
+                        worst = std::max(worst, std::abs(is - want));
+                        if (hz <= 10000.0 && want > -12.0) usual = std::max(usual, std::abs(is - want));
+                    }
+                }
+    check(worst < 5.5 && usual < 1.5, fmt("cuts are off the analogue curve by %.2f dB at most, %.2f dB up to 10 kHz while they take less than 12 dB", worst, usual));
 }
 
 void testPoints()
@@ -229,7 +252,7 @@ void testChanges()
                 q.hz = 60.0 * std::pow(30.0, u(rng));
                 q.gainDb = 36.0 * u(rng) - 18.0;
                 q.q = 0.3 * std::pow(10.0, u(rng));
-                q.slope = 1 + (int) (u(rng) * 4);
+                q.order = kOrders[(size_t) (u(rng) * 6)];
                 q.place = (Place) (int) (u(rng) * 3);
                 q.dynamic = u(rng) < 0.4;
                 e.setParams(p);
@@ -300,7 +323,7 @@ void testExtremes()
             q.hz = kMinHz * std::pow(kMaxHz / kMinHz, u(rng));
             q.gainDb = kMaxGain * (2.0 * u(rng) - 1.0);
             q.q = kMinQ * std::pow(kMaxQ / kMinQ, u(rng));
-            q.slope = 1 + (int) (u(rng) * 4);
+            q.order = kOrders[(size_t) (u(rng) * 6)];
             q.place = (Place) (int) (u(rng) * 3);
             q.dynamic = u(rng) < 0.5;
             q.releaseMs = 20.0 + 980.0 * u(rng);

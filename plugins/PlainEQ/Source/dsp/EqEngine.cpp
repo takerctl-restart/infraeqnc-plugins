@@ -8,8 +8,6 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kStep = 8;               // samples between two looks at the settings
 constexpr double kSlew = 0.75;         // dB a gain may move in one step: 18 dB take 4 ms at 48 kHz
-constexpr double kButterworth[4][4] = { { 0.70710678 }, { 0.54119610, 1.30656296 }, { 0.51763809, 0.70710678, 1.93185165 },
-                                        { 0.50979558, 0.60134489, 0.89997622, 2.56291545 } };
 
 double toDb(double gain) { return 20.0 * std::log10(std::max(gain, 1e-9)); }
 
@@ -56,6 +54,20 @@ Coeffs section(Type type, double hz, double gainDb, double q, double fs)
     return { b0, (r0 - r1) / 2.0, -B2 / (4.0 * b0), a1, a2 };
 }
 
+// Half a section, for the odd orders: the low one meets the analogue curve at 0 Hz and at half the sampling rate, the
+// high one at its own frequency
+Coeffs half(Type type, double hz, double fs)
+{
+    const double w = 2.0 * kPi * std::min(hz, fs * 0.49) / fs, p = std::exp(-w);
+    if (type == Type::lowCut)
+    {
+        const double b = std::sqrt((1.0 - 2.0 * p * std::cos(w) + p * p) / 2.0) / (2.0 * std::sin(w / 2.0));
+        return { b, -b, 0.0, -p, 0.0 };
+    }
+    const double top = (1.0 + p) / std::sqrt(1.0 + (kPi / w) * (kPi / w));
+    return { (1.0 - p + top) / 2.0, (1.0 - p - top) / 2.0, 0.0, -p, 0.0 };
+}
+
 // Textbook band filters for the detector and for listening to one part of the sound
 enum class Zone { low, band, high };
 Zone zoneOf(Type t) { return t == Type::bell ? Zone::band : t == Type::lowShelf || t == Type::lowCut ? Zone::low : Zone::high; }
@@ -73,7 +85,7 @@ Coeffs plain(Zone zone, double hz, double q, double fs)
 bool near(const Point& a, const Point& b)
 {
     if (! a.on && ! b.on) return true;
-    return a.on == b.on && a.type == b.type && a.place == b.place && (! isCut(a.type) || a.slope == b.slope)
+    return a.on == b.on && a.type == b.type && a.place == b.place && (! isCut(a.type) || a.order == b.order)
         && std::abs(std::log2(a.hz / b.hz)) < 0.34 && std::abs(std::log2(a.q / b.q)) < 1.0 && std::abs(a.gainDb - b.gainDb) < 4.0;
 }
 
@@ -94,16 +106,19 @@ double analogPower(Type type, double x, double gainDb, double q)
     return 1.0 / (sq(1.0 - x2) + x2 / (q * q));
 }
 
-int design(const Point& p, double gainDb, double fs, std::array<Coeffs, kMaxSlope>& out)
+int design(const Point& p, double gainDb, double fs, std::array<Coeffs, kMaxSections>& out)
 {
     if (! isCut(p.type))
     {
         out[0] = section(p.type, p.hz, gainDb, p.q, fs);
         return 1;
     }
-    const int n = std::clamp(p.slope, 1, kMaxSlope);
-    for (int i = 0; i < n; ++i)
-        out[(size_t) i] = section(p.type, p.hz, 0.0, kButterworth[n - 1][i], fs);
+    // Butterworth, the flattest sections first
+    const int order = std::clamp(p.order, 1, 2 * kMaxSections);
+    int n = 0;
+    if (order % 2 == 1) out[(size_t) n++] = half(p.type, p.hz, fs);
+    for (int k = order / 2; k >= 1; --k)
+        out[(size_t) n++] = section(p.type, p.hz, 0.0, 0.5 / std::sin((2 * k - 1) * kPi / (2.0 * order)), fs);
     return n;
 }
 
@@ -183,7 +198,7 @@ void Engine::move(Voice& v, const Point& t, const Slot& s, bool snap)
     v.tuned[0] = v.p.hz;
     v.tuned[1] = v.gainNow;
     v.tuned[2] = v.p.q;
-    std::array<Coeffs, kMaxSlope> c;
+    std::array<Coeffs, kMaxSections> c;
     v.sections = design(v.p, v.gainNow, fs, c);
     for (int i = 0; i < v.sections; ++i) v.s[(size_t) i].c = c[(size_t) i];
 }

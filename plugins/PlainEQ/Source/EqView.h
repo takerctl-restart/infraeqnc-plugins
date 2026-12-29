@@ -1,6 +1,7 @@
 #pragma once
 // The picture: the curves, the points on them, and the sound's spectrum behind. A double click on an empty place turns
-// a point on there, one on a point turns it off; dragging moves it, the wheel makes it narrower or wider.
+// a point on there, one on a point turns it off; dragging moves it, the wheel makes it narrower or wider. A cut that is chosen has a
+// bar that lies along its fall: its end turns it steeper or flatter.
 #include "PluginProcessor.h"
 #include "infraeqnc/InfraeqncLookAndFeel.h"
 #include "infraeqnc/ValueEntry.h"
@@ -39,6 +40,8 @@ public:
     double dbAt(float y) const;
     juce::Point<float> pointAt(int point) const;
     juce::Rectangle<float> valueBox(int point) const; // the numbers beside the chosen point
+    bool hasBar() const;                              // the chosen point is a cut that is on
+    juce::Point<float> barEnd() const;
 
     // Hears the chosen point's part of the sound while it is held; dragging it sideways searches
     class Hear : public juce::Component, public juce::SettableTooltipClient
@@ -69,14 +72,20 @@ private:
     double curveGain(int point) const; // the gain it is drawn with now
     void placeHear();
     void addResponse(std::vector<double>& to, const eq::Point&, double gainDb) const;
-    void updateSpectrum();
+    void updateSpectrum(const ix::ScopeBuffer&, std::vector<float>&);
+    juce::Path spectrumPath(const std::vector<float>&) const;
+    float barAngle(int order) const;
+    juce::Point<float> barReach() const; // from the point to the bar's end
+    bool onBar(juce::Point<float>) const;
+    void showBar(bool under);
 
     EqProcessor& proc;
     int hover = -1, dragging = -1;
-    bool moved = false;
+    bool moved = false, turning = false, overBar = false;
+    juce::Point<float> reachFrom;
     juce::Point<float> dragFrom;
     double startHz = 0.0, startDb = 0.0;
-    std::vector<float> spectrum, left, right;
+    std::vector<float> before, after, left, right; // the spectra, and room for the samples
     std::array<float, eq::kPoints> shownGain {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EqView)

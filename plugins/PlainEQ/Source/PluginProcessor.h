@@ -60,7 +60,7 @@ public:
     std::array<PointParams, eq::kPoints> points;
 
     // For the editor's picture, and what it asks for
-    ix::ScopeBuffer scope;
+    ix::ScopeBuffer before, after; // the sound as it comes in and as it goes out
     std::array<std::atomic<float>, eq::kPoints> gainNow {}, levelNow {};
     std::atomic<int> listen { -1 }; // the point heard alone while its button is held; not a setting
     int selected = 0;               // the editor's, so that it opens where it was left

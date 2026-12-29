@@ -16,7 +16,7 @@ std::vector<ix::FactoryPreset> factoryPresets()
         { "Soft S", { { "on1", 1.0f }, { "freq1", 7600.0f }, { "gain1", -11.0f }, { "q1", 0.9f }, { "place1", kCentre }, { "dynamic1", 1.0f }, { "threshold1", -36.0f }, { "release1", 60.0f } } },
         { "Air", { { "on1", 1.0f }, { "type1", kHighShelf }, { "freq1", 9000.0f }, { "gain1", 4.0f }, { "q1", 0.6f } } },
         { "Wide Air", { { "on1", 1.0f }, { "type1", kHighShelf }, { "freq1", 5000.0f }, { "gain1", 6.0f }, { "q1", 0.7f }, { "place1", kSides } } },
-        { "Tight Low", { { "on1", 1.0f }, { "type1", kLowCut }, { "freq1", 140.0f }, { "slope1", 1.0f }, { "place1", kSides }, { "on2", 1.0f }, { "type2", kLowShelf }, { "freq2", 90.0f }, { "gain2", 2.0f }, { "q2", 0.7f } } },
+        { "Tight Low", { { "on1", 1.0f }, { "type1", kLowCut }, { "freq1", 140.0f }, { "slope1", 3.0f }, { "place1", kSides }, { "on2", 1.0f }, { "type2", kLowShelf }, { "freq2", 90.0f }, { "gain2", 2.0f }, { "q2", 0.7f } } },
     };
 }
 
@@ -36,7 +36,7 @@ eq::Point PointParams::get() const
     p.hz = plain(hz);
     p.gainDb = plain(gain);
     p.q = plain(q);
-    p.slope = 1 + juce::jlimit(0, eq::kMaxSlope - 1, juce::roundToInt(plain(slope)));
+    p.order = eq::kOrders[(size_t) juce::jlimit(0, (int) eq::kOrders.size() - 1, juce::roundToInt(plain(slope)))];
     p.place = (eq::Place) juce::jlimit(0, 2, juce::roundToInt(plain(place)));
     p.dynamic = isOn(dynamic);
     p.thresholdDb = plain(threshold);
@@ -92,7 +92,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout EqProcessor::createLayout()
         number("freq", "Freq", even((float) eq::kMinHz, (float) eq::kMaxHz), jmin(12000.0f, 100.0f * (float) (1 << (i - 1))), hz);
         number("gain", "Gain", { -(float) eq::kMaxGain, (float) eq::kMaxGain, 0.1f }, 0.0f, dB);
         number("q", "Q", even((float) eq::kMinQ, (float) eq::kMaxQ), 1.0f, plain);
-        choice("slope", "Slope", { "12 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" }, 0);
+        choice("slope", "Slope", { "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" }, 1);
         choice("place", "Place", { "All", "Center", "Sides" }, 0);
         layout.add(std::make_unique<AudioParameterBool>(id("dynamic"), n + " Dynamic", false));
         number("threshold", "Threshold", { -60.0f, 0.0f, 0.1f }, -30.0f, dB);
@@ -142,9 +142,11 @@ void EqProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
         for (float* x : { l + i, r + i })
             if (! (std::abs(*x) < 1.0e4f)) // also true for NaN
                 *x = 0.0f;
+    for (int i = 0; i < n; ++i)
+        before.push(l[i], r[i]);
     engine.process(l, r, n);
     for (int i = 0; i < n; ++i)
-        scope.push(l[i], r[i]);
+        after.push(l[i], r[i]);
     for (int i = 0; i < eq::kPoints; ++i)
     {
         gainNow[(size_t) i].store((float) engine.activeGain(i), std::memory_order_relaxed);
