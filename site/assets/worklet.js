@@ -9,7 +9,7 @@ const sound = (v) => (Math.abs(v) < 1e4 ? v : 0);
 class PluginDemoProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
-    const { wasm, defaults, meterCount = 4, sidechain = false, tapInput = false } = options.processorOptions;
+    const { wasm, defaults, meterCount = 4, sidechain = false, tapInput = false, tapOutput = false } = options.processorOptions;
     this.meterCount = meterCount;
     this.sidechain = sidechain;
     const module = new WebAssembly.Module(wasm);
@@ -41,6 +41,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     this.scopePos = 0;
     // Everything that came in since the last message: mono, or with tapInput 2 both sides interleaved
     this.tap = tapInput ? { data: new Float32Array(16384), n: 0, stereo: tapInput === 2 } : null;
+    this.tapOut = tapOutput ? { data: new Float32Array(16384), n: 0 } : null; // and what the plugin made of it, both sides
     if (sidechain) {                                // mono, for a spectrum analyser: input before processing, key, plugin output
       this.anSelf = new Float32Array(4096); this.anKey = new Float32Array(4096); this.anOut = new Float32Array(4096); this.anPos = 0;
     }
@@ -110,6 +111,11 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
     const mask = this.dry[0].length - 1;
     const wL = this.view(2, n), wR = this.view(3, n);
 
+    if (this.tapOut) for (let i = 0; i < n && this.tapOut.n < this.tapOut.data.length; i++) {
+      this.tapOut.data[this.tapOut.n++] = wL[i];
+      this.tapOut.data[this.tapOut.n++] = wR[i];
+    }
+
     // Loudness is compared only while the dry sound plays. In its pauses a reverb rings on alone; measuring then
     // would turn it down further and further.
     let sounds = 0;
@@ -174,6 +180,7 @@ class PluginDemoProcessor extends AudioWorkletProcessor {
       };
       const transfer = [scope.buffer];
       if (this.tap) { msg.input = this.tap.data.slice(0, this.tap.n); this.tap.n = 0; transfer.push(msg.input.buffer); }
+      if (this.tapOut) { msg.output = this.tapOut.data.slice(0, this.tapOut.n); this.tapOut.n = 0; transfer.push(msg.output.buffer); }
       if (this.sidechain) { // oldest first
         const order = (a) => { const o = new Float32Array(a.length); o.set(a.subarray(this.anPos)); o.set(a.subarray(0, this.anPos), a.length - this.anPos); return o; };
         msg.analyser = { self: order(this.anSelf), key: order(this.anKey), out: order(this.anOut), keyConnected: !!(inputs[1] ?? [])[0] };

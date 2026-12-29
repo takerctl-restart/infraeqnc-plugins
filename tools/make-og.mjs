@@ -55,6 +55,7 @@ const plugins = [
   { slug: "tunesampler", name: "TuneSampler", kind: "サンプラー" },
   { slug: "plainreverb", name: "PlainReverb", kind: "リバーブ" },
   { slug: "plaindelay", name: "PlainDelay", kind: "ディレイ" },
+  { slug: "plaineq", name: "PlainEQ", kind: "EQ" },
 ];
 
 mkdirSync(join(site, "assets", "og"), { recursive: true });

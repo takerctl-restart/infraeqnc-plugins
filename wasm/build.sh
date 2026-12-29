@@ -32,6 +32,7 @@ build spacepan SpacePan
 build cleardrive ClearDrive
 build plainreverb PlainReverb SpacePan
 build plaindelay PlainDelay
+build plaineq PlainEQ
 
 # TuneSampler: the plugin's sources over sfizz and parts of JUCE, so it has a CMake project of its own.
 # Needs cmake, and ninja or make ($CMAKE and $NINJA name them when they are not on PATH).

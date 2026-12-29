@@ -16,11 +16,13 @@ function skewOf(p) {
   return p.centre ? Math.log(0.5) / Math.log((p.centre - p.min) / (p.max - p.min)) : 1;
 }
 function toNorm(p, v) {
+  if (p.log) return Math.log(Math.max(p.min, v) / p.min) / Math.log(p.max / p.min); // even steps in octaves
   const x = (v - p.min) / (p.max - p.min);
   return x <= 0 ? 0 : Math.pow(x, skewOf(p));
 }
 function fromNorm(p, n) {
   n = Math.min(1, Math.max(0, n));
+  if (p.log) return p.min * (p.max / p.min) ** n;
   return p.min + (p.max - p.min) * Math.exp(Math.log(n) / skewOf(p));
 }
 // Signed number with a real minus sign, as the plugins print it (+3, −1.50, 0)
@@ -33,6 +35,8 @@ function format(p, v) {
   switch (p.unit) {
     case 'pct': return p.zeroOff && v < 0.005 ? 'Off' : `${Math.round(v * 100)} %`;
     case 'hz': return v >= 1000 ? `${(v / 1000).toFixed(2)} kHz` : `${Math.round(v)} Hz`;
+    case 'hzEq': return v >= 1000 ? `${(v / 1000).toFixed(v >= 9995 ? 1 : 2)} kHz` : `${Math.round(v)} Hz`;
+    case 'q': return v.toFixed(v < 9.995 ? 2 : 1);
     case 'hz1': return v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${Math.round(v)} Hz`;
     case 's': return `${v.toFixed(v < 1 ? 2 : 1)} s`;
     case 'ms0': return `${Math.round(v)} ms`;
@@ -86,7 +90,7 @@ function ensureEngine() {
     node = new AudioWorkletNode(ctx, 'plugin-demo', {
       numberOfInputs: manifest.sidechain ? 2 : 1, numberOfOutputs: 1, outputChannelCount: [2],
       channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-      processorOptions: { wasm, defaults: values.slice(), meterCount: manifest.meterCount ?? 4, sidechain: !!manifest.sidechain, tapInput: manifest.tapInput ?? false },
+      processorOptions: { wasm, defaults: values.slice(), meterCount: manifest.meterCount ?? 4, sidechain: !!manifest.sidechain, tapInput: manifest.tapInput ?? false, tapOutput: manifest.tapOutput ?? false },
     });
     node.port.onmessage = (e) => {
       if (e.data.type !== 'meters') return;

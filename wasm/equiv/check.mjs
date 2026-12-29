@@ -61,7 +61,8 @@ function paramSets(params) {
   const defaults = params.map((p) => p.default);
   const sets = [{ label: 'defaults', values: defaults }];
   sets.push({ label: 'all switches on', values: params.map((p) => (p.type === 'bool' ? 1 : p.default)) });
-  const pick = (p, r) => p.type === 'bool' ? (r < 0.5 ? 0 : 1)
+  // A momentary one is held down by the visitor and hides what the others do
+  const pick = (p, r) => p.momentary ? p.default : p.type === 'bool' ? (r < 0.5 ? 0 : 1)
     : p.type === 'choice' ? Math.min(p.options.length - 1, Math.floor(r * p.options.length))
     : p.type === 'int' ? Math.round(p.min + r * (p.max - p.min))
     : p.min + r * (p.max - p.min);
