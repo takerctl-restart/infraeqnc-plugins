@@ -173,6 +173,19 @@ void pingPong()
     }
     const auto right = run(p, click(1, 0, 1));
     check(right.l[14400] > 0.49f, "a sound that comes only from the right starts on the left too");
+    p.rightFirst = true;
+    const auto z = run(p, click(1.4));
+    const double from[] = { 0.2, 0.5, 0.7, 1.0, 1.2 };
+    for (int n = 0; n < 5; ++n)
+    {
+        const size_t i = (size_t) std::lround(from[n] * kFs);
+        const float on = n % 2 == 0 ? z.r[i] : z.l[i], off = n % 2 == 0 ? z.l[i] : z.r[i];
+        check(std::abs(on - std::pow(0.5, n)) < 0.01 && std::abs(off) < 0.01, fmt("right first, repeat %.0f at %.1f s: %.3f, other side %.3f", n + 1, from[n], on, off));
+    }
+    auto s = plain();
+    const auto a = run(s, noise(1, 0.2f));
+    s.rightFirst = true;
+    check(run(s, noise(1, 0.2f)).l == a.l, "in Stereo the first side changes nothing");
 }
 
 void feedback()
@@ -259,6 +272,7 @@ void noClicks()
     std::printf("No clicks while things change\n");
     const std::pair<const char*, std::function<void(Params&)>> changes[] = {
         { "nothing", [](Params&) {} }, { "time", [](Params& p) { p.timeL = 0.31; p.timeR = 0.4; } }, { "ping-pong", [](Params& p) { p.routing = Routing::pingPong; } },
+        { "ping-pong from the right", [](Params& p) { p.routing = Routing::pingPong; p.rightFirst = true; } },
         { "tape", [](Params& p) { p.character = Character::tape; } }, { "feedback", [](Params& p) { p.feedback = 0.9; } },
         { "range", [](Params& p) { p.rangeLowHz = 300; p.rangeHighHz = 2000; } }, { "range, just past its end", [](Params& p) { p.rangeLowHz = 21; } },
         { "smear", [](Params& p) { p.smear = 1; } }, { "width", [](Params& p) { p.width = 0; } }, { "ducking", [](Params& p) { p.ducking = 1; } }, { "mix", [](Params& p) { p.mix = 0; } },
@@ -431,6 +445,7 @@ int render(int argc, char** argv)
         if (k == "timeL") p.timeL = v;
         else if (k == "timeR") p.timeR = v;
         else if (k == "ping") p.routing = v > 0 ? Routing::pingPong : Routing::stereo;
+        else if (k == "rightFirst") p.rightFirst = v > 0;
         else if (k == "tape") p.character = v > 0 ? Character::tape : Character::clean;
         else if (k == "feedback") p.feedback = v;
         else if (k == "rangeLow") p.rangeLowHz = v;

@@ -57,6 +57,8 @@ struct PartMapAccess
         // ---- switches and knobs
         comp (ed.routing.buttons[0], "route:Stereo", u8"Stereo のスイッチ（左右それぞれで繰り返す）", "DelayEditor::routing.buttons[0]");
         comp (ed.routing.buttons[1], "route:PingPong", u8"Ping-Pong のスイッチ（左右交互に繰り返す）", "DelayEditor::routing.buttons[1]");
+        comp (ed.first.buttons[0], "first:Left", u8"L→R のスイッチ（Ping-Pong を左から始める）", "DelayEditor::first.buttons[0]");
+        comp (ed.first.buttons[1], "first:Right", u8"R→L のスイッチ（Ping-Pong を右から始める）", "DelayEditor::first.buttons[1]");
         comp (ed.character.buttons[0], "char:Clean", u8"Clean のスイッチ", "DelayEditor::character.buttons[0]");
         comp (ed.character.buttons[1], "char:Tape", u8"Tape のスイッチ", "DelayEditor::character.buttons[1]");
         for (auto& k : ed.knobs)

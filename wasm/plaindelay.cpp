@@ -75,7 +75,8 @@ PLUG_EXPORT ("plug_set") void plug_set (int index, float v)
         case 14: params.width = v; break;
         case 15: params.ducking = v; break;
         case 16: params.mix = v; break;
-        case 17: bpm = v; break;
+        case 17: params.rightFirst = v > 0.5f; break;
+        case 18: bpm = v; break;
         default: break;
     }
     setTimes();

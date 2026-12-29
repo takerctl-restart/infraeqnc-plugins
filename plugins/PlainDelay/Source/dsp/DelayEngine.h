@@ -1,8 +1,8 @@
 #pragma once
 
 // Stereo delay. Two lines, one per side; each repeat passes the loop once more: range, character, smear.
-//   Routing  Stereo: each side repeats itself. Ping-Pong: the input starts on the left and every repeat changes
-//            sides. Both use the two sides' own times, so a ping-pong can limp.
+//   Routing  Stereo: each side repeats itself. Ping-Pong: the input starts on one side and every repeat
+//            changes sides. Both use the two sides' own times, so a ping-pong can limp.
 //   Clean    repeats stay as they are; a new time is reached by a crossfade, so the pitch never moves
 //   Tape     repeats saturate, dull and waver a little more each time; a new time is reached by gliding, which
 //            bends the pitch as a tape machine does
@@ -23,6 +23,7 @@ struct Params
 {
     double timeL = 0.375, timeR = 0.375; // s, 0.001..kMaxSeconds
     Routing routing = Routing::stereo;
+    bool rightFirst = false;      // Ping-Pong: which side the input starts on
     Character character = Character::clean;
     double feedback = 0.45;       // 0..1.2, level of each repeat relative to the one before
     double rangeLowHz = 80.0;     // what every pass through the loop keeps, 12 dB per octave; 20 and 20000 are off
@@ -88,7 +89,7 @@ private:
     Params target, cur;
     bool snap = true;
     Side sides[2];
-    float ping = 0, tape = 0;               // the switches, moving over 20 ms
+    float ping = 0, onRight = 0, tape = 0;  // the switches, moving over 20 ms
     float lowOn = 0, highOn = 0, smearNow = 0, drive = 1;
     double lowSet = -1, highSet = -1;
     float limiter = 0;                      // the loop's level, for Clean's limiter

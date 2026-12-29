@@ -56,7 +56,10 @@ DelayEditor::DelayEditor(DelayProcessor& p)
         knobs.push_back(std::move(k));
     }
 
-    setUp(routing, ParamId::routing, u8"左の音は左、右の音は右で繰り返します", u8"左から始まり、繰り返すたびに左右が入れ替わります");
+    setUp(routing, ParamId::routing, u8"左の音は左、右の音は右で繰り返します", u8"繰り返すたびに左右が入れ替わります");
+    setUp(first, ParamId::first, u8"最初の繰り返しを左で鳴らします。Ping-Pong のときに効きます", u8"最初の繰り返しを右で鳴らします。Ping-Pong のときに効きます");
+    first.buttons[0].setButtonText(U(u8"L→R"));
+    first.buttons[1].setButtonText(U(u8"R→L"));
     setUp(character, ParamId::character, u8"音色を変えずに繰り返します。時間を変えても音程は動きません",
           u8"テープのように、繰り返すたびに音が丸くなり、少し歪んで揺れます");
 
@@ -108,6 +111,8 @@ void DelayEditor::follow()
         knob(i).slider.setAlpha(active ? 1.0f : 0.45f);
         knob(i).label.setAlpha(active ? 1.0f : 0.45f);
     }
+    for (auto& b : first.buttons)
+        b.setAlpha(routing.buttons[1].getToggleState() ? 1.0f : 0.45f);
     presets.follow();
 }
 
@@ -128,8 +133,10 @@ void DelayEditor::resized()
     view.setBounds(16, 40, 600, 330);
     routing.buttons[0].setBounds(17, 380, 88, 24);
     routing.buttons[1].setBounds(113, 380, 116, 24);
-    character.buttons[0].setBounds(301, 380, 80, 24);
-    character.buttons[1].setBounds(389, 380, 76, 24);
+    first.buttons[0].setBounds(245, 380, 66, 24);
+    first.buttons[1].setBounds(315, 380, 66, 24);
+    character.buttons[0].setBounds(448, 380, 80, 24);
+    character.buttons[1].setBounds(536, 380, 76, 24);
 
     auto place = [this](int index, int centreX, int dialTop) {
         const int d = kKnobs[index].big ? kBigDial : kDial;

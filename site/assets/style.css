@@ -249,9 +249,10 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em; }
 /* PlainDelay (site/assets/ui-plaindelay.js): the same frame, with a bar for the range */
 .pd .cd-view { aspect-ratio: 600 / 330; min-height: 0; }
 @media (min-width: 761px) { .pd .cd-body { grid-template-columns: minmax(0, 600px) minmax(200px, 1fr); } }
-.pd-switches { display: flex; flex-wrap: wrap; gap: 0 72px; }
+.pd-switches { display: flex; flex-wrap: wrap; gap: 6px 40px; }
 .pd-switches > div { display: flex; gap: 12px; }
 .pd-switches .lamp { min-width: 78px; }
+.pd-switches [data-choice="first"] .lamp { min-width: 56px; }
 .pd .knob[hidden] { display: none; }
 .pd .dial { width: 48px; }
 .pd .big .dial { width: 72px; }

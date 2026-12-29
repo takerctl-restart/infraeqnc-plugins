@@ -23,6 +23,7 @@ inline constexpr const char* rangeHigh = "rangeHigh";
 inline constexpr const char* width = "width";
 inline constexpr const char* ducking = "ducking";
 inline constexpr const char* mix = "mix";
+inline constexpr const char* first = "first";
 } // namespace ParamId
 
 using delay::kNotes;

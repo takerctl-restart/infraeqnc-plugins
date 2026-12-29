@@ -112,6 +112,19 @@ int main()
         r.set(ParamId::noteR, (float) note("1/8"));
         r.drag(r.view, { Rig::x(1.0, 2), Rig::y(0.45 * 0.45) }, { 0.0f, Rig::y(0.64) });
         check(near(r.get(ParamId::feedback), 0.8, 0.02), "Feedback on the third repeat, two passes on: " + r.text(ParamId::feedback));
+        // Started on the right: 1/8 there, then 1/8D on the left
+        r.set(ParamId::noteR, (float) note("1/8"));
+        r.set(ParamId::feedback, 0.45f);
+        r.set(ParamId::first, 1.0f);
+        r.drag(r.view, { Rig::x(0.25, 2), 154.0f + 2.0f + 122.0f }, { Rig::x(0.125, 2), 200.0f });
+        check(r.text(ParamId::noteR) == "1/16" && r.text(ParamId::noteL) == "1/8D", "right first, Time R sits on the first repeat: " + r.text(ParamId::noteR));
+        r.set(ParamId::noteR, (float) note("1/8"));
+        r.drag(r.view, { Rig::x(0.625, 2), Rig::y(0.45) }, { Rig::x(0.5, 2), 100.0f });
+        check(r.text(ParamId::noteL) == "1/8" && r.text(ParamId::noteR) == "1/8", "and Time L on the second: " + r.text(ParamId::noteL));
+        r.drag(r.view, { Rig::x(0.75, 2), 154.0f + 2.0f + 122.0f * 0.45f * 0.45f }, { 0.0f, 154.0f + 2.0f + 122.0f * 0.64f });
+        check(near(r.get(ParamId::feedback), 0.8, 0.02), "Feedback on the third, on the right: " + r.text(ParamId::feedback));
+        r.set(ParamId::first, 0.0f);
+        r.set(ParamId::noteL, (float) note("1/8D"));
         // The switch turned by the host in the middle of a drag
         const juce::Point<float> at { Rig::x(0.375, 2), Rig::y(1) };
         r.view.mouseDown(Rig::event(r.view, at, at));

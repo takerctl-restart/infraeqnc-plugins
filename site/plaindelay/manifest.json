@@ -208,6 +208,18 @@
       "tip": "元の音と繰り返しの割合です。センドで使うときは 100 % にします"
     },
     {
+      "id": "first",
+      "name": "First Side",
+      "type": "choice",
+      "options": [
+        "Left",
+        "Right"
+      ],
+      "min": 0,
+      "max": 1,
+      "default": 0
+    },
+    {
       "id": "bpm",
       "name": "Tempo",
       "min": 20,

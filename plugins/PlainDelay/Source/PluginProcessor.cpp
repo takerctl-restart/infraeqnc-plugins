@@ -82,6 +82,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DelayProcessor::createLayout
     add(ParamId::ducking, "Ducking", { 0.0f, 1.0f, 0.01f }, 0, 0.0f,
         text("%", [](float v) { return v < 0.005f ? String("Off") : String(roundToInt(v * 100.0f)) + " %"; }));
     add(ParamId::mix, "Mix", { 0.0f, 1.0f, 0.01f }, 0, 0.3f, percent);
+    choice(ParamId::first, "First Side", { "Left", "Right" }, 0); // new since 0.2.0, so last: some hosts count parameters
     return layout;
 }
 
@@ -114,6 +115,7 @@ delay::Params DelayProcessor::params(double tempo) const
 {
     delay::Params p;
     p.routing = value(ParamId::routing) > 0.5f ? delay::Routing::pingPong : delay::Routing::stereo;
+    p.rightFirst = value(ParamId::first) > 0.5f;
     p.character = value(ParamId::character) > 0.5f ? delay::Character::tape : delay::Character::clean;
     const bool sync = value(ParamId::sync) > 0.5f;
     auto time = [&](const char* free, const char* note) {

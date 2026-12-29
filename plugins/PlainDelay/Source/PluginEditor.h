@@ -46,7 +46,7 @@ private:
     ix::ValueEntry valueEntry;
     ix::PresetPanel presets;
     std::vector<std::unique_ptr<Knob>> knobs;
-    Pair routing, character;
+    Pair routing, first, character;
     juce::ToggleButton linkButton { "Link" }, syncButton { "Sync" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkAttachment, syncAttachment;
     juce::Rectangle<int> header, presetTitle;

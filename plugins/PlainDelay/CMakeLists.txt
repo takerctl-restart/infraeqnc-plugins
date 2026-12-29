@@ -1,4 +1,4 @@
-project(PlainDelay VERSION 0.1.0 LANGUAGES C CXX)
+project(PlainDelay VERSION 0.2.0 LANGUAGES C CXX)
 
 # DSP core, free of JUCE: the plugin, the demo page and the tests build the same code
 add_library(delay_dsp STATIC Source/dsp/DelayEngine.cpp)

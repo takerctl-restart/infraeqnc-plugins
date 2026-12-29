@@ -156,12 +156,13 @@ void Engine::chunk(float* left, float* right, int n)
     auto smooth = [&](float& v, double to) { v = first ? (float) to : v + (float) ((1.0 - std::exp(-n / (0.03 * fs))) * (to - v)); };
 
     // Settings
-    const float pingTo = p.routing == Routing::pingPong ? 1.0f : 0.0f, tapeTo = p.character == Character::tape ? 1.0f : 0.0f;
+    const float pingTo = p.routing == Routing::pingPong ? 1.0f : 0.0f, rightTo = p.rightFirst ? 1.0f : 0.0f, tapeTo = p.character == Character::tape ? 1.0f : 0.0f;
     const double lowHz = std::clamp(p.rangeLowHz, 20.0, 20000.0), highHz = std::clamp(p.rangeHighHz, 20.0, 20000.0);
     const float lowTo = lowHz > 20.5 ? 1.0f : 0.0f, highTo = highHz < 19500.0 ? 1.0f : 0.0f;
     if (first)
     {
         ping = pingTo;
+        onRight = rightTo;
         tape = tapeTo;
         lowOn = lowTo;
         highOn = highTo;
@@ -249,6 +250,7 @@ void Engine::chunk(float* left, float* right, int n)
     {
         const float g = (float) (i + 1) * step;
         toward(ping, pingTo, switchStep);
+        toward(onRight, rightTo, switchStep);
         toward(tape, tapeTo, switchStep);
         toward(lowOn, lowTo, switchStep);
         toward(highOn, highTo, switchStep);
@@ -283,8 +285,8 @@ void Engine::chunk(float* left, float* right, int n)
         if (limiter > kLoopTop)
             for (float& b : back)
                 b *= kLoopTop / limiter;
-        sides[0].line.write(l + ping * (mono - l) + back[0]);
-        sides[1].line.write(r - ping * r + back[1]);
+        sides[0].line.write(l + ping * ((1.0f - onRight) * mono - l) + back[0]);
+        sides[1].line.write(r + ping * (onRight * mono - r) + back[1]);
 
         const float inPeak = std::max(std::abs(l), std::abs(r)), wetPeak = std::max(std::abs(out[0]), std::abs(out[1]));
         envIn = inPeak + (inPeak > envIn ? duckAttack : duckRelease) * (envIn - inPeak);

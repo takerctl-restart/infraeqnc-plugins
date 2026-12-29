@@ -26,7 +26,8 @@ const PRESET_BUTTONS = [
   ['Folder', 'プリセットの保存先のフォルダーを開きます。プラグインで使えます'],
 ];
 const CHOICE_TIPS = {
-  routing: ['左の音は左、右の音は右で繰り返します', '左から始まり、繰り返すたびに左右が入れ替わります'],
+  routing: ['左の音は左、右の音は右で繰り返します', '繰り返すたびに左右が入れ替わります'],
+  first: ['最初の繰り返しを左で鳴らします。Ping-Pong のときに効きます', '最初の繰り返しを右で鳴らします。Ping-Pong のときに効きます'],
   character: ['音色を変えずに繰り返します。時間を変えても音程は動きません', 'テープのように、繰り返すたびに音が丸くなり、少し歪んで揺れます'],
 };
 const VIEW_TIP = '繰り返す音を時間の順に並べた図です。上が左、下が右で、鳴っているものほど明るくなります';
@@ -69,7 +70,7 @@ export function mount(api) {
   el.innerHTML = `${api.header()}<div class="cd-body">
       <div class="cd-left">
         <div class="cd-view" role="application" tabindex="0" aria-label="繰り返しの図" title="${VIEW_TIP}"><canvas></canvas></div>
-        <div class="pd-switches"><div role="radiogroup" aria-label="Routing" data-choice="routing"></div><div role="radiogroup" aria-label="Character" data-choice="character"></div></div>
+        <div class="pd-switches"><div role="radiogroup" aria-label="Routing" data-choice="routing"></div><div role="radiogroup" aria-label="First Side" data-choice="first"></div><div role="radiogroup" aria-label="Character" data-choice="character"></div></div>
         <div class="pd-knobs"></div>
         <div class="pd-range" role="application" tabindex="0" aria-label="繰り返しに残す音の範囲" title="${RANGE_TIP}"><canvas></canvas></div>
       </div>
@@ -113,7 +114,7 @@ export function mount(api) {
   };
   const toggles = ['link', 'sync'].map((id) => [id, lamp(param(id).name, param(id).tip, ties, () => set(id, on(id) ? 0 : 1))]);
   const choices = Object.entries(CHOICE_TIPS).flatMap(([id, tips]) => param(id).options.map((name, i) => {
-    const b = lamp(name, tips[i], el.querySelector(`[data-choice="${id}"]`), () => set(id, i));
+    const b = lamp(id === 'first' ? ['L→R', 'R→L'][i] : name, tips[i], el.querySelector(`[data-choice="${id}"]`), () => set(id, i));
     b.setAttribute('role', 'radio');
     return [id, i, b];
   }));
@@ -138,6 +139,7 @@ export function mount(api) {
       const lit = i === Math.round(v(id));
       b.setAttribute('aria-checked', String(lit));
       b.setAttribute('aria-pressed', String(lit));
+      if (id === 'first') b.style.opacity = on('routing') ? 1 : 0.45;
     }
     for (const [id, b] of toggles) b.setAttribute('aria-pressed', String(on(id)));
     for (const side of 'LR') {
@@ -172,14 +174,14 @@ export function mount(api) {
   }
   function updateShape() {
     const p = settings(), [l, r] = delayTimes(p, notes), ping = p.routing > 0.5;
-    shape = { p, l, r, ping, beats: p.sync > 0.5, beat: 60 / p.bpm };
+    shape = { p, l, r, ping, lead: p.first > 0.5 ? 1 : 0, beats: p.sync > 0.5, beat: 60 / p.bpm };
     const wanted = wantedSpan();
     if (!span) span = wanted;
     repeats = [];
     for (let side = 0; side < (ping ? 1 : 2); side++) {
       let at = 0, level = 1;
       for (let n = 0; n < 400; n++, level *= p.feedback) {
-        const s = ping ? n % 2 : side;
+        const s = ping ? (n + shape.lead) % 2 : side;
         at += s ? r : l;
         if (n > 0 && (at > Math.max(span, wanted) || level < 0.004)) break;
         repeats.push({ at, side: s, count: n, level });
@@ -210,7 +212,7 @@ export function mount(api) {
     return clamp((20 * Math.log10(m + 1e-5) + 46) / 40, 0, 1);
   }
   function glow(r) {
-    // What sounds in a repeat now went in that long ago; ping-pong takes both sides in on the left
+    // What sounds in a repeat now went in that long ago; ping-pong takes both sides in on one
     const age = Math.round(r.at * PER_SECOND - since()), at = bright(r.side, age - 2, age + 2);
     return shape.ping ? Math.max(at, bright(1 - r.side, age - 2, age + 2)) : at;
   }
@@ -278,10 +280,12 @@ export function mount(api) {
 
   // Which repeat each point sits on
   function repeatOf(item) {
-    const { l, r, ping, p: { feedback: fb } } = shape;
-    if (item === 'L') return { at: l, side: 0, level: 1 };
-    if (item === 'R') return ping ? { at: l + r, side: 1, level: fb } : { at: r, side: 1, level: 1 };
-    return ping ? { at: 2 * l + r, side: 0, level: fb * fb } : { at: 2 * l, side: 0, level: fb }; // the left side's second
+    const { l, r, ping, lead, p: { feedback: fb } } = shape;
+    if (!ping) return item === 'L' ? { at: l, side: 0, level: 1 } : item === 'R' ? { at: r, side: 1, level: 1 } : { at: 2 * l, side: 0, level: fb }; // the left side's second
+    if (item === 'feedback') return { at: l + r + (lead ? r : l), side: lead, level: fb * fb }; // the first side's second
+    // Linked there is one point for both times, on the first repeat
+    const side = on('link') ? lead : item === 'R' ? 1 : 0;
+    return side === lead ? { at: lead ? r : l, side, level: 1 } : { at: l + r, side, level: fb };
   }
   const shows = (item) => item !== 'R' || !on('link');
   const pointAt = (item) => { const r = repeatOf(item); return [Math.min(X(r.at), R), Y(r)]; };
@@ -331,7 +335,7 @@ export function mount(api) {
     const [x, y] = at(e);
     if (!grab) { setHover(hitTest([x, y])); return; }
     if (grab === 'feedback') {
-      const level = Math.max(0, down.level + (down.at[1] - y) / HALF);
+      const level = Math.max(0, down.level + ((down.at[1] - y) * (repeatOf(grab).side ? -1 : 1)) / HALF);
       set('feedback', Math.round((shape.ping ? Math.sqrt(level) : level) * 100) / 100); // there it is two passes on
     } else {
       const seconds = Math.max(0.001, down.seconds + (span * (x - down.at[0])) / PW);

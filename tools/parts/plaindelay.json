@@ -35,6 +35,8 @@
     { "no": 31, "key": "knob:width", "name": "Width のつまみ", "code": "", "note": "" },
     { "no": 32, "key": "knob:ducking", "name": "Ducking のつまみ", "code": "", "note": "" },
     { "no": 33, "key": "knob:mix", "name": "Mix のつまみ", "code": "", "note": "" },
-    { "no": 34, "key": "presets", "name": "プリセットの欄", "code": "DelayEditor::presets (ix::PresetPanel)", "note": "" }
+    { "no": 34, "key": "presets", "name": "プリセットの欄", "code": "DelayEditor::presets (ix::PresetPanel)", "note": "" },
+    { "no": 35, "key": "first:Left", "name": "L→R のスイッチ（Ping-Pong を左から始める）", "code": "DelayEditor::first.buttons[0]", "note": "" },
+    { "no": 36, "key": "first:Right", "name": "R→L のスイッチ（Ping-Pong を右から始める）", "code": "DelayEditor::first.buttons[1]", "note": "" }
   ]
 }

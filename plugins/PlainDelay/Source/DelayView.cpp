@@ -61,7 +61,7 @@ void DelayView::updateShape()
         double at = 0.0, level = 1.0;
         for (int n = 0; n < 400; ++n, level *= shown.feedback)
         {
-            const int s = ping ? n % 2 : side;
+            const int s = ping ? (n + (shown.rightFirst ? 1 : 0)) % 2 : side;
             at += s == 0 ? shown.timeL : shown.timeR;
             if (n > 0 && (at > juce::jmax(span, wantedSpan()) || level < 0.004))
                 break;
@@ -109,7 +109,7 @@ void DelayView::advance(double dt)
 
 float DelayView::glow(const Repeat& r) const
 {
-    // What sounds in a repeat now went in that long ago; ping-pong takes both sides in on the left
+    // What sounds in a repeat now went in that long ago; ping-pong takes both sides in on one
     const int age = juce::roundToInt(r.at * LevelHistory::perSecond);
     float level = proc.levels.peak(r.side, age - 2, age + 2);
     if (shown.routing == delay::Routing::pingPong)
@@ -269,11 +269,14 @@ DelayView::Repeat DelayView::repeatOf(Item i) const
 {
     const bool ping = shown.routing == delay::Routing::pingPong;
     const double l = shown.timeL, r = shown.timeR, fb = shown.feedback;
-    if (i == Item::TimeL)
-        return { l, 0, 0, 1.0 };
-    if (i == Item::TimeR)
-        return ping ? Repeat { l + r, 1, 1, fb } : Repeat { r, 1, 0, 1.0 };
-    return ping ? Repeat { 2.0 * l + r, 0, 2, fb * fb } : Repeat { 2.0 * l, 0, 1, fb }; // the left side's second
+    if (! ping)
+        return i == Item::TimeL ? Repeat { l, 0, 0, 1.0 } : i == Item::TimeR ? Repeat { r, 1, 0, 1.0 } : Repeat { 2.0 * l, 0, 1, fb }; // the left side's second
+    const int lead = shown.rightFirst ? 1 : 0;
+    if (i == Item::Feedback)
+        return { l + r + (lead == 1 ? r : l), lead, 2, fb * fb }; // the first side's second
+    // Linked there is one point for both times, on the first repeat
+    const int side = on(ParamId::link) ? lead : i == Item::TimeR ? 1 : 0;
+    return side == lead ? Repeat { lead == 1 ? r : l, side, 0, 1.0 } : Repeat { l + r, side, 1, fb };
 }
 
 juce::Point<float> DelayView::pointOf(Item i) const
@@ -350,7 +353,8 @@ void DelayView::mouseDrag(const juce::MouseEvent& e)
         return;
     if (grab == Item::Feedback)
     {
-        const double level = juce::jmax(0.0, downLevel + (downAt.y - e.position.y) / half());
+        const float outwards = (downAt.y - e.position.y) * (repeatOf(grab).side == 0 ? 1.0f : -1.0f);
+        const double level = juce::jmax(0.0, downLevel + outwards / half());
         setParam(held, shown.routing == delay::Routing::pingPong ? std::sqrt(level) : level); // there it is two passes on
     }
     else
