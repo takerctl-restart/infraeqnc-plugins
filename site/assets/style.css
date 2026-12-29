@@ -36,8 +36,9 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 2px; color
 .wrap { width: min(1320px, 100% - 48px); margin-inline: auto; }
 
 .head { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 18px 0; }
-.brand { color: var(--text); text-decoration: none; font-size: 26px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 26px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2; }
 .brand:hover { color: #fff; }
+.brand img { width: 30px; height: 30px; flex: none; }
 .tagline { margin: 4px 0 0; color: var(--dim); font-size: 15px; }
 .head-nav { display: flex; gap: 24px; font-size: 14px; }
 .head-nav a { color: var(--dim); text-decoration: none; }

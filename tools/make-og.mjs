@@ -1,5 +1,5 @@
-// Renders the pictures shown when a page is shared (site/assets/og/*.png, 1200x630) and the
-// PNG icons (site/assets/icon-180.png, icon-32.png) with headless Microsoft Edge.
+// Renders the pictures shown when a page is shared (site/assets/og/*.png, 1200x630) with headless Microsoft Edge.
+// The icons come from tools/make-icons.mjs.
 // Run after a screenshot in site/assets/shots changes:  node tools/make-og.mjs
 // The pages' <meta property="og:*"> tags point at these files.
 import { execFileSync } from "node:child_process";
@@ -88,12 +88,5 @@ shoot(`<!doctype html><meta charset="utf-8"><style>${css}
     <p class="tag dim">無料の VST3 プラグイン。ブラウザで自分の音源を使って試してからダウンロードできます</p></div>
   <div class="row">${plugins.map((p) => `<figure><img class="shot" src="${fileUrl(`assets/shots/${p.slug}.png`)}"><figcaption>${p.name}</figcaption></figure>`).join("")}</div>`,
   join(site, "assets", "og", "index.png"), 1200, 630);
-
-// Icons as PNG for places that do not take SVG (iOS home screen, some apps' link previews)
-for (const [size, file, rounded] of [[180, "icon-180.png", false], [32, "icon-32.png", true]]) {
-  const svg = readFileSync(join(site, "assets", "icon.svg"), "utf8").replace('rx="14"', rounded ? 'rx="14"' : 'rx="0"');
-  shoot(`<!doctype html><style>*{margin:0}body{width:${size}px;height:${size}px;overflow:hidden;background:#16181d}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`,
-    join(site, "assets", file), size, size);
-}
 
 rmSync(work, { recursive: true, force: true });
