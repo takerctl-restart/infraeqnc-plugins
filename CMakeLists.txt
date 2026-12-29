@@ -40,6 +40,7 @@ add_subdirectory(plugins/ClearDrive)
 add_subdirectory(plugins/TuneSampler)
 add_subdirectory(plugins/PlainReverb)
 add_subdirectory(plugins/PlainDelay)
+add_subdirectory(plugins/PlainEQ)
 
 # Shared code: typing a value (shared/infraeqnc/ValueEntry.h), checked against the same cases as the demo's JavaScript
 infraeqnc_juce_test(ValueEntryTests shared/Tests/ValueEntryTests.cpp)

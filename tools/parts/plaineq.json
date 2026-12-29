@@ -1,0 +1,33 @@
+{
+  "plugin": "PlainEQ",
+  "about": "Numbers for the parts of the window. A number never changes or comes back: new parts go at the end.",
+  "parts": [
+    { "no": 1, "key": "header:name", "name": "プラグインの名前（PlainEQ）", "code": "", "note": "" },
+    { "no": 2, "key": "header:brand", "name": "ブランド名（infræqnc）", "code": "", "note": "" },
+    { "no": 3, "key": "presetButton", "name": "プリセットの選択", "code": "", "note": "" },
+    { "no": 4, "key": "view", "name": "グラフ全体", "code": "", "note": "" },
+    { "no": 5, "key": "view:dbScale", "name": "量の目盛り", "code": "", "note": "" },
+    { "no": 6, "key": "view:hzScale", "name": "高さの目盛り", "code": "", "note": "" },
+    { "no": 7, "key": "view:point", "name": "点", "code": "", "note": "" },
+    { "no": 8, "key": "view:value", "name": "選んだ点の値", "code": "", "note": "" },
+    { "no": 9, "key": "hear", "name": "選んだ点の高さだけを聴くボタン", "code": "", "note": "" },
+    { "no": 10, "key": "view:curve", "name": "全体の効き方の線", "code": "", "note": "" },
+    { "no": 11, "key": "view:spectrum", "name": "いま鳴っている音の形", "code": "", "note": "" },
+    { "no": 12, "key": "view:places", "name": "中央の線と広がりの線の名前", "code": "", "note": "" },
+    { "no": 13, "key": "tabs", "name": "点の番号の並び（選ぶ、入り切り）。切ってある番号は暗い", "code": "", "note": "" },
+    { "no": 14, "key": "types", "name": "点の形の選択", "code": "", "note": "" },
+    { "no": 15, "key": "places", "name": "掛ける所の選択（全体、中央、広がり）", "code": "", "note": "" },
+    { "no": 16, "key": "on", "name": "On のスイッチ", "code": "", "note": "欠番（試作だけにあった）" },
+    { "no": 17, "key": "remove", "name": "Remove ボタン", "code": "", "note": "欠番（試作だけにあった）" },
+    { "no": 18, "key": "knob:freq", "name": "Freq のつまみ（高さ）", "code": "", "note": "" },
+    { "no": 19, "key": "knob:gain", "name": "Gain のつまみ（量）", "code": "", "note": "" },
+    { "no": 20, "key": "knob:q", "name": "Q のつまみ（効く範囲の狭さ）", "code": "", "note": "" },
+    { "no": 21, "key": "dynamic", "name": "Dynamic のスイッチ（大きいときだけ効かせる）", "code": "", "note": "" },
+    { "no": 22, "key": "threshold", "name": "Threshold の帯（どの大きさから効くか）", "code": "", "note": "" },
+    { "no": 23, "key": "thresholdValue", "name": "Threshold の数字", "code": "", "note": "" },
+    { "no": 24, "key": "knob:release", "name": "Release のつまみ（戻る速さ）", "code": "", "note": "" },
+    { "no": 25, "key": "knob:output", "name": "Output のつまみ（最後の音量）", "code": "", "note": "" },
+    { "no": 26, "key": "knob:slope", "name": "Slope のつまみ（カットの急さ。Q と入れ替わる）", "code": "", "note": "" },
+    { "no": 27, "key": "view:goal", "name": "動く線が届く先を示す点線", "code": "", "note": "" }
+  ]
+}
