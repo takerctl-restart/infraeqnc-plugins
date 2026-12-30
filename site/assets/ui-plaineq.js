@@ -159,6 +159,7 @@ export function mount(api) {
   // ---------- knobs, one set for each point; the chosen point's are shown ----------
   const row = $('.eq-knobs'), knobs = Array.from({ length: POINTS }, (_, i) => Object.fromEntries(['freq', 'gain', 'q', 'slope', 'release'].map((name) => {
     const k = makeKnob(id(name, i));
+    k.dataset.knob = name;
     if (name === 'freq' || name === 'gain') k.classList.add('big');
     (name === 'release' ? $('.eq-release') : row).append(k);
     return [name, k];
